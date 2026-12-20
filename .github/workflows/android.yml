@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      unsigned_release:
+        description: 构建供本地签名的正式版
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,12 +35,32 @@ jobs:
           packages: ''
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Build APK
+        if: ${{ !inputs.unsigned_release }}
         working-directory: android
         run: |
           bash gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ../题境.apk
       - uses: actions/upload-artifact@v6
+        if: ${{ !inputs.unsigned_release }}
         with:
           name: 题境-Android
           path: 题境.apk
+          if-no-files-found: error
+      - name: Build unsigned release APK
+        if: ${{ inputs.unsigned_release }}
+        working-directory: android
+        run: |
+          bash gradlew assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" | sed -n '/^package:/p; /^application-debuggable/p'
+          mkdir -p ../release-build
+          cp "$apk" ../release-build/tijing-release-unsigned.apk
+          cp "$tools/lib/apksigner.jar" ../release-build/
+      - uses: actions/upload-artifact@v6
+        if: ${{ inputs.unsigned_release }}
+        with:
+          name: tijing-release-build
+          path: release-build/
           if-no-files-found: error

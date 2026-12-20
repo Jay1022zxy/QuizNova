@@ -86,6 +86,8 @@ keytool -genkeypair -v -keystore tijing-release.p12 -storetype PKCS12 -alias tij
 
 构建正式版前，在当前终端设置 `TIJING_KEYSTORE`（密钥库的绝对路径）和 `TIJING_KEYSTORE_PASSWORD`，然后运行 `npm run android:sync`，进入 `android` 目录运行 `gradlew assembleRelease`。签名包位于 `android/app/build/outputs/apk/release/app-release.apk`。
 
+也可手动运行 GitHub Actions 的「题境 Android」工作流并勾选「构建供本地签名的正式版」。下载 `tijing-release-build` 后，用固定密钥在本机签署 `tijing-release-unsigned.apk`，验证签名，再将签名后的 APK 上传到 Release。
+
 从旧的调试签名版换到正式版时，在旧版中将题库逐个导出为「题库与练习记录」备份。卸载旧版、安装正式版后，再导入备份。同一正式签名的后续版本可以直接覆盖安装。
 
 ## 参考
