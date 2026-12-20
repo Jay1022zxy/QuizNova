@@ -92,12 +92,12 @@ const bankModes = [
   { mode: 'memorize', icon: BookOpen, detail: '直接查看答案和解析' },
 ] as const
 
-export function BankScreen({ bank, study, answered, startBatch, onBack, onStart, onDelete, onEdit, onStartExam, onOpenSession,
+export function BankScreen({ bank, study, answered, startBatch, onBack, onStart, onDelete, onRename, onEdit, onStartExam, onOpenSession,
   onLeaveBatch, onBatchEdit, onBatchDelete }: {
   bank: Bank; study: StudyData; answered: ReadonlySet<string>; onBack: () => void
   onStart: (mode: PracticeMode, count?: number, scope?: PracticeScope, questionId?: string) => void
   onStartExam: (scope: PracticeScope, quota: ExamQuota, minutes: number) => void; onOpenSession: (sessionId: string) => void
-  onDelete: () => void; onEdit: (question: Question) => void
+  onDelete: () => void; onRename: (name: string) => void; onEdit: (question: Question) => void
   startBatch: boolean; onLeaveBatch: () => void
   onBatchEdit: (ids: ReadonlySet<string>, fields: { chapter?: string; kind?: 'single' | 'multiple' }) => void
   onBatchDelete: (ids: ReadonlySet<string>) => void
@@ -107,6 +107,7 @@ export function BankScreen({ bank, study, answered, startBatch, onBack, onStart,
   const [limit, setLimit] = useState(30)
   const [editing, setEditing] = useState<Question>()
   const [deleting, setDeleting] = useState(false)
+  const [bankName, setBankName] = useState<string>()
   const [exporting, setExporting] = useState(false)
   const [examSetup, setExamSetup] = useState(false)
   const [scope, setScope] = useState<PracticeScope>({})
@@ -154,6 +155,7 @@ export function BankScreen({ bank, study, answered, startBatch, onBack, onStart,
       <div className="page-heading bank-heading">
         <div className="bank-title"><BankIcon source={bank.source} /><div><h1>{bank.name}</h1><p>{bank.questions.length} 道题</p></div></div>
         <div className="bank-tools">
+          <button className="button secondary" onClick={() => setBankName(bank.name)}><PencilLine size={17} />重命名</button>
           <button className="button secondary" aria-label="导出题库" onClick={() => setExporting(true)}><Download size={17} />导出</button>
           <button className="icon-button danger" aria-label="删除题库" onClick={() => setDeleting(true)}><Trash2 size={20} /></button>
         </div>
@@ -285,6 +287,19 @@ export function BankScreen({ bank, study, answered, startBatch, onBack, onStart,
         onStartExam(scope, quota, minutes)
         setExamSetup(false)
       }} />}
+      {bankName !== undefined && <Dialog title="重命名题库" onClose={() => setBankName(undefined)}>
+        <form onSubmit={event => {
+          event.preventDefault()
+          const name = bankName.trim()
+          if (!name || name === bank.name) return
+          onRename(name)
+          setBankName(undefined)
+        }}>
+          <label className="field">题库名称<input autoFocus value={bankName} onChange={event => setBankName(event.target.value)} /></label>
+          <div className="actions"><button type="button" className="button secondary" onClick={() => setBankName(undefined)}>取消</button>
+            <button className="button primary" disabled={!bankName.trim() || bankName.trim() === bank.name}>保存名称</button></div>
+        </form>
+      </Dialog>}
       {editing && <QuestionEditDialog question={bank.questions.find(question => question.id === editing.id) ?? editing}
         onSave={onEdit} onClose={() => setEditing(undefined)} />}
       {deleting && <Dialog title="删除题库？" onClose={() => setDeleting(false)}>

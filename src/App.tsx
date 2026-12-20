@@ -141,6 +141,9 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     startBatch={section === 'batch'} onLeaveBatch={() => { if (section === 'batch') go('bank/' + bank.id) }} onBack={() => go('library')}
     onStart={(mode, count, scope, questionId) => start(mode, bank, count, scope, questionId)}
     onStartExam={(scope, quota, minutes) => startExam(bank, scope, quota, minutes)} onOpenSession={id => go('practice/' + id)}
+    onRename={name => update(current => ({
+      ...current, banks: current.banks.map(item => item.id === bank.id ? { ...item, name } : item),
+    }))}
     onEdit={edited => update(current => editBankQuestion(current, bank.id, edited))}
     onBatchEdit={(ids, fields) => update(current => {
       const live = current.banks.find(item => item.id === bank.id)
