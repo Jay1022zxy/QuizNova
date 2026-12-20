@@ -1,22 +1,23 @@
 import {
   ArrowLeft, ArrowRight, BookOpen, ChevronRight, Download, ListOrdered, PencilLine,
-  Play, Shuffle, Target, Trash2, Upload,
+  Play, Search, Shuffle, Target, Timer, Trash2, Upload,
 } from 'lucide-react'
 import { useState } from 'react'
 import {
-  kinds, modes, sessionResults, summarize, type Attempt, type Bank, type PracticeMode,
+  kinds, modes, objectiveKinds, sameScope, selectQuestions, sessionResults, summarize, type Attempt, type Bank,
+  type ExamQuota, type PracticeMode, type PracticeScope,
   type Question, type QuestionKind, type Session, type StudyData,
 } from '../study/model'
 import { AccuracyCard, BankIcon, BankRow, CollectionTile, Dialog, EmptyState, WeekChart, collectionInfo } from './ui'
 import { QuestionEditDialog } from './QuestionEditor'
 import { BankExport } from './BankExport'
-import type { StudyRecords } from '../study/bankFile'
+import { ExamSetup } from './ExamScreen'
 
 export function Dashboard({ data, active, wrongCount, go, onStart }: {
   data: StudyData; active?: Session; wrongCount: number; go: (path: string) => void; onStart: (bank: Bank) => void
 }) {
   const bank = active ? data.banks.find(item => item.id === active.bankId) : data.banks[0]
-  const answered = active ? sessionResults(active, data.attempts).length : 0
+  const answered = active ? active.exam ? Object.keys(active.exam.responses).length : sessionResults(active, data.attempts).length : 0
 
   return (
     <>
@@ -26,7 +27,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
       <div className="dashboard-grid">
         <section className="hero">
           <div className="hero-content">
-            <div className="hero-label"><BookOpen size={16} />{active ? '继续练习' : '开始练习'}</div>
+            <div className="hero-label"><BookOpen size={16} />{active?.exam ? '继续模拟考试' : active ? '继续练习' : '开始练习'}</div>
             <h2>{bank?.name ?? (active ? modes[active.mode] : '导入你的第一份题库')}</h2>
             <p>{active ? '已答 ' + answered + ' / ' + active.order.length + ' 题'
               : bank ? '顺序练习 · ' + bank.questions.length + ' 道题' : '添加 PDF 或 Word 文件'}</p>
@@ -45,6 +46,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
         <div className="dashboard-shortcuts">
           <CollectionTile type="wrong" total={wrongCount} onOpen={() => go('wrong')} />
           <CollectionTile type="favorite" total={data.favorites.length} onOpen={() => go('favorite')} />
+          <CollectionTile type="unsure" total={data.unsure.length} onOpen={() => go('unsure')} />
         </div>
         <div className="dashboard-week"><WeekChart attempts={data.attempts} /></div>
         <section className="panel dashboard-banks">
@@ -60,17 +62,23 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
   )
 }
 
-export function Library({ banks, go }: { banks: Bank[]; go: (path: string) => void }) {
+export function Library({ study, go }: { study: StudyData; go: (path: string) => void }) {
+  const { banks } = study
+  const [exporting, setExporting] = useState(false)
   return (
     <>
       <div className="page-heading"><div><h1>我的题库</h1><p>{banks.length} 个题库 · {banks.reduce((count, bank) => count + bank.questions.length, 0)} 道题</p></div>
-        <button className="button primary page-import" onClick={() => go('import')}><Upload size={18} />导入题库</button>
+        <div className="bank-tools">
+          {banks.length > 0 && <button className="button secondary" onClick={() => setExporting(true)}><Download size={17} />全量备份</button>}
+          <button className="button primary page-import" onClick={() => go('import')}><Upload size={18} />导入题库</button>
+        </div>
       </div>
       {banks.length
         ? <section className="panel library-panel">{banks.map(bank => <BankRow key={bank.id} bank={bank} onOpen={() => go('bank/' + bank.id)} />)}</section>
         : <EmptyState title="还没有题库" detail="导入带题目和答案的 PDF 或 Word 文件。" action={
           <button className="button primary" onClick={() => go('import')}><Upload size={18} />导入题库</button>
         } />}
+      {exporting && <BankExport study={study} onClose={() => setExporting(false)} />}
     </>
   )
 }
@@ -81,8 +89,10 @@ const bankModes = [
   { mode: 'draw', icon: Target, detail: '随机抽取指定数量的题目' },
 ] as const
 
-export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
-  bank: Bank; study: StudyRecords; onBack: () => void; onStart: (mode: PracticeMode, count?: number, kind?: QuestionKind) => void
+export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, onEdit, onStartExam, onOpenSession }: {
+  bank: Bank; study: StudyData; answered: ReadonlySet<string>; onBack: () => void
+  onStart: (mode: PracticeMode, count?: number, scope?: PracticeScope, questionId?: string) => void
+  onStartExam: (scope: PracticeScope, quota: ExamQuota, minutes: number) => void; onOpenSession: (sessionId: string) => void
   onDelete: () => void; onEdit: (question: Question) => void
 }) {
   const [draw, setDraw] = useState(false)
@@ -91,9 +101,34 @@ export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
   const [editing, setEditing] = useState<Question>()
   const [deleting, setDeleting] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const topics = (['single', 'multiple', 'boolean'] as const).flatMap(kind => {
-    const size = bank.questions.filter(question => question.kind === kind).length
-    const session = study.sessions.find(item => item.bankId === bank.id && item.kind === kind && !item.finished)
+  const [examSetup, setExamSetup] = useState(false)
+  const [scope, setScope] = useState<PracticeScope>({})
+  const [search, setSearch] = useState('')
+  const chapters = [...new Set(bank.questions.flatMap(question => question.chapter ? [question.chapter] : []))]
+  const cohort = selectQuestions(bank.questions, { ...scope, unansweredOnly: false }, answered)
+  const solvedCount = cohort.filter(question => answered.has(question.id)).length
+  const available = scope.unansweredOnly ? cohort.filter(question => !answered.has(question.id)) : cohort
+  const tokens = search.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const rows = available.filter(question => {
+    if (!tokens.length) return true
+    const content = [question.prompt, ...question.choices.map(option => option.text), question.explanation, question.chapter].join('\n').toLowerCase()
+    const acrossLines = content.replace(/\s+/g, '')
+    return tokens.every(token => acrossLines.includes(token))
+  })
+  const questionNumbers = new Map(bank.questions.map((question, index) => [question.id, index + 1]))
+  const runningExam = study.sessions.find(session => session.bankId === bank.id && session.exam && !session.finished)
+  const latestExam = study.sessions.findLast(session => session.bankId === bank.id && session.exam && session.finished)
+  const examCounts = Object.fromEntries(objectiveKinds.map(kind => [kind, available.filter(question => question.kind === kind && question.answer.length).length])) as ExamQuota
+
+  function changeScope(changes: Partial<PracticeScope>) {
+    setScope(current => ({ ...current, ...changes }))
+    setLimit(30)
+  }
+
+  const topics = objectiveKinds.flatMap(kind => {
+    const options = { ...scope, kind }
+    const size = selectQuestions(bank.questions, options, answered).length
+    const session = study.sessions.find(item => item.bankId === bank.id && item.mode === 'ordered' && sameScope(item, options) && !item.finished)
     return size || session ? [{ kind, size, session }] : []
   })
 
@@ -107,12 +142,29 @@ export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
           <button className="icon-button danger" aria-label="删除题库" onClick={() => setDeleting(true)}><Trash2 size={20} /></button>
         </div>
       </div>
+      <section className="panel question-list practice-filters">
+        <div className="panel-heading"><h2>练习范围</h2><span className="muted">已做 {solvedCount} / {cohort.length} 题</span></div>
+        <div className="filter-fields">
+          {chapters.length > 0 && <label className="field">章节
+            <select value={scope.chapter ?? ''} onChange={event => changeScope({ chapter: event.target.value || undefined })}>
+              <option value="">全部章节</option>{chapters.map(chapter => <option key={chapter}>{chapter}</option>)}
+            </select>
+          </label>}
+          <label className="field">题型
+            <select value={scope.kind ?? ''} onChange={event => changeScope({ kind: event.target.value as QuestionKind || undefined })}>
+              <option value="">全部题型</option>{Object.entries(kinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+            </select>
+          </label>
+          <label className="filter-check"><input type="checkbox" checked={Boolean(scope.unansweredOnly)}
+            onChange={event => changeScope({ unansweredOnly: event.target.checked })} />只刷未做</label>
+        </div>
+      </section>
       <div className="mode-grid">
         {bankModes.map(({ mode, icon: Icon, detail }) => {
-          const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && !item.kind && !item.finished)
-          return <button className="panel mode-card" key={mode} onClick={() => {
-            if (mode === 'draw' && !session) setDraw(true)
-            else onStart(mode)
+          const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && sameScope(item, scope) && !item.finished)
+          return <button className="panel mode-card" key={mode} disabled={!available.length && !session} onClick={() => {
+            if (mode === 'draw' && !session) { setCount(Math.min(10, available.length)); setDraw(true) }
+            else onStart(mode, undefined, scope)
           }}>
             <span className="icon-tile"><Icon size={23} /></span>
             <strong>{modes[mode]}</strong>
@@ -121,32 +173,51 @@ export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
           </button>
         })}
       </div>
-      {topics.length > 0 && <section className="panel question-list type-practice">
+      {(runningExam || latestExam || Object.values(examCounts).some(Boolean)) && <section className="panel question-list type-practice">
+        <div className="panel-heading"><h2><Timer size={18} />模拟考试</h2></div>
+        <div className="type-practice-options">
+          {runningExam ? <button className="button primary" onClick={() => onOpenSession(runningExam.id)}>继续考试</button>
+            : Object.values(examCounts).some(Boolean) && <button className="button secondary" onClick={() => setExamSetup(true)}>设置试卷</button>}
+          {latestExam && <button className="text-button" onClick={() => onOpenSession(latestExam.id)}>查看上次成绩<ChevronRight size={16} /></button>}
+        </div>
+      </section>}
+      {!scope.kind && topics.length > 0 && <section className="panel question-list type-practice">
         <div className="panel-heading"><h2>题型专项</h2></div>
         <div className="type-practice-options">{topics.map(({ kind, size, session }) =>
-          <button key={kind} className="button secondary" onClick={() => onStart('ordered', undefined, kind)}>
+          <button key={kind} className="button secondary" onClick={() => onStart('ordered', undefined, { ...scope, kind })}>
             {kinds[kind]}<small>{session ? `继续第 ${session.position + 1} 题` : `${size} 题`}</small><ArrowRight size={15} />
           </button>)}</div>
       </section>}
       <section className="panel question-list">
-        <div className="panel-heading"><h2>题目列表</h2><span className="muted">{bank.questions.length} 道</span></div>
-        {bank.questions.slice(0, limit).map((question, index) =>
-          <button className="bank-row" key={question.id} onClick={() => setEditing(question)}>
-            <span className="number-tile">{index + 1}</span>
-            <span className="row-copy"><strong>{question.prompt}</strong><small>{kinds[question.kind]}{question.answer.length ? '' : ' · 待补答案'}</small></span>
-            <PencilLine size={17} className="row-arrow" />
-          </button>
+        <div className="panel-heading"><h2>题目列表</h2><span className="muted">{rows.length} 道</span></div>
+        <label className="bank-search"><Search size={18} /><input aria-label="搜索题目" type="search" value={search}
+          placeholder="搜索题干、选项或解析" onChange={event => { setSearch(event.target.value); setLimit(30) }} /></label>
+        {!rows.length && <p className="muted">没有符合当前条件的题目。</p>}
+        {rows.slice(0, limit).map(question =>
+          <div className="question-list-row" key={question.id}>
+            <button className="bank-row" onClick={() => setEditing(question)}>
+              <span className="number-tile">{questionNumbers.get(question.id)}</span>
+              <span className="row-copy"><strong>{question.prompt}</strong><small>{[question.chapter, kinds[question.kind],
+                !question.answer.length && '待补答案'].filter(Boolean).join(' · ')}</small></span>
+              <PencilLine size={17} className="row-arrow" />
+            </button>
+            <button className="icon-button" aria-label={`从这题开始：${question.prompt}`} onClick={() => onStart('ordered', undefined, scope, question.id)}><Play size={17} /></button>
+          </div>
         )}
-        {limit < bank.questions.length && <button className="text-button more-button" onClick={() => setLimit(limit + 30)}>显示更多题目</button>}
+        {limit < rows.length && <button className="text-button more-button" onClick={() => setLimit(limit + 30)}>显示更多题目</button>}
       </section>
       {draw && <Dialog title="抽题练习" onClose={() => setDraw(false)}>
-        <form onSubmit={event => { event.preventDefault(); onStart('draw', count); setDraw(false) }}>
-          <label className="field">抽取题数<input autoFocus type="number" required min={1} max={bank.questions.length} step={1}
+        <form onSubmit={event => { event.preventDefault(); onStart('draw', count, scope); setDraw(false) }}>
+          <label className="field">抽取题数<input autoFocus type="number" required min={1} max={available.length} step={1}
             value={count || ''} onChange={event => setCount(Number(event.target.value))} /></label>
-          <p className="muted">本题库共有 {bank.questions.length} 道题。</p>
+          <p className="muted">当前范围可抽 {available.length} 道题。</p>
           <div className="actions"><button type="submit" className="button primary">开始抽题<ArrowRight size={16} /></button></div>
         </form>
       </Dialog>}
+      {examSetup && <ExamSetup counts={examCounts} onClose={() => setExamSetup(false)} onStart={(quota, minutes) => {
+        onStartExam(scope, quota, minutes)
+        setExamSetup(false)
+      }} />}
       {editing && <QuestionEditDialog question={editing} onSave={onEdit} onClose={() => setEditing(undefined)} />}
       {deleting && <Dialog title="删除题库？" onClose={() => setDeleting(false)}>
         <p className="question-text">「{bank.name}」及其作答记录、收藏和笔记将从本机删除，涉及该题库的练习会结束。</p>
@@ -176,11 +247,11 @@ export function CollectionScreen({ type, entries, banks, resumable, onStart }: {
           <Play size={17} />{resumable(null) ? '继续全部' : type === 'wrong' ? '练习全部错题' : '开始练习'}
         </button>}
       </div>
-      {type === 'wrong' ? (wrongBanks.length ? <div className="wrong-groups">{wrongBanks.map(bank => {
+      {type !== 'favorite' ? (wrongBanks.length ? <div className="wrong-groups">{wrongBanks.map(bank => {
         const questions = groups.get(bank.id) ?? []
         return <section className="panel question-list review-list" key={bank.id}>
           <div className="panel-heading"><div className="bank-title"><BankIcon source={bank.source} />
-            <div><h2>{bank.name}</h2><p className="muted">{questions.length} 道错题</p></div>
+            <div><h2>{bank.name}</h2><p className="muted">{questions.length} {type === 'wrong' ? '道错题' : '道待巩固题目'}</p></div>
           </div><button className="button secondary" onClick={() => onStart(bank)}>
             <Play size={16} />{resumable(bank.id) ? '继续练习' : '练习本库'}</button></div>
           {questions.map((question, index) => <div key={question.id} className="bank-row">

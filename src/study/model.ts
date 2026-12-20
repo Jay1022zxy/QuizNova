@@ -1,5 +1,5 @@
 export type QuestionKind = 'single' | 'multiple' | 'boolean' | 'text'
-export type PracticeMode = 'ordered' | 'shuffle' | 'draw' | 'wrong' | 'favorite'
+export type PracticeMode = 'ordered' | 'shuffle' | 'draw' | 'wrong' | 'favorite' | 'unsure' | 'exam'
 export type Outcome = 'correct' | 'wrong' | 'ungraded'
 
 export interface Choice {
@@ -13,6 +13,7 @@ export interface DraftQuestion {
   choices: Choice[]
   answer: string[]
   explanation: string
+  chapter?: string
 }
 
 export interface Question extends DraftQuestion {
@@ -26,7 +27,13 @@ export interface Bank {
   questions: Question[]
 }
 
-export interface Session {
+export interface PracticeScope {
+  kind?: QuestionKind
+  chapter?: string
+  unansweredOnly?: boolean
+}
+
+export interface Session extends PracticeScope {
   id: string
   bankId: string | null
   mode: PracticeMode
@@ -36,8 +43,8 @@ export interface Session {
   finished: boolean
   updatedAt: number
   retrying?: boolean
-  kind?: QuestionKind
   parked?: Record<string, PendingAnswer>
+  exam?: { endsAt: number; responses: Record<string, string[]> }
 }
 
 export interface PendingAnswer {
@@ -64,6 +71,7 @@ export interface StudyData {
   sessions: Session[]
   attempts: Attempt[]
   favorites: string[]
+  unsure: string[]
   notes: Record<string, string>
   aiExplanations: Record<string, AiExplanation>
 }
@@ -74,6 +82,19 @@ export const kinds: Record<QuestionKind, string> = {
 
 export const modes: Record<PracticeMode, string> = {
   ordered: '顺序练习', shuffle: '随机练习', draw: '抽题练习', wrong: '错题复习', favorite: '收藏练习',
+  unsure: '待巩固练习', exam: '模拟考试',
+}
+
+export const objectiveKinds = ['single', 'multiple', 'boolean'] as const
+export type ExamQuota = Partial<Record<(typeof objectiveKinds)[number], number>>
+
+export function selectQuestions(questions: Question[], scope: PracticeScope, answered: ReadonlySet<string>) {
+  return questions.filter(question => (!scope.kind || question.kind === scope.kind) &&
+    (!scope.chapter || question.chapter === scope.chapter) && (!scope.unansweredOnly || !answered.has(question.id)))
+}
+
+export function sameScope(a: PracticeScope, b: PracticeScope) {
+  return a.kind === b.kind && a.chapter === b.chapter && Boolean(a.unansweredOnly) === Boolean(b.unansweredOnly)
 }
 
 export const booleanChoices: Choice[] = [
@@ -95,12 +116,35 @@ function shuffle(ids: string[]) {
   return order
 }
 
-export function createSession(ids: string[], mode: PracticeMode, bankId: string | null, count = ids.length, kind?: QuestionKind): Session {
-  const order = mode === 'ordered' ? [...ids] : shuffle(ids)
+export function createSession(ids: string[], mode: PracticeMode, bankId: string | null, count = ids.length, scope: PracticeScope = {}): Session {
+  const order = mode === 'ordered' || mode === 'exam' ? [...ids] : shuffle(ids)
   return {
     id: makeId(), bankId, mode, order: order.slice(0, count), position: 0,
-    draft: [], finished: false, updatedAt: Date.now(), ...(kind && { kind }),
+    draft: [], finished: false, updatedAt: Date.now(), ...scope,
   }
+}
+
+export function createExam(questions: Question[], bankId: string, quota: ExamQuota, minutes: number, scope: PracticeScope, now = Date.now()): Session | undefined {
+  const ids = objectiveKinds.flatMap(kind => shuffle(questions.filter(question => question.kind === kind && question.answer.length)
+    .map(question => question.id)).slice(0, quota[kind] ?? 0))
+  if (!ids.length) return
+  return { ...createSession(ids, 'exam', bankId, ids.length, scope), updatedAt: now,
+    exam: { endsAt: now + minutes * 60_000, responses: {} } }
+}
+
+export function finishExam(data: StudyData, session: Session, now = Date.now()): StudyData {
+  if (!session.exam || session.finished || !session.bankId) return data
+  const bank = data.banks.find(bank => bank.id === session.bankId)
+  if (!bank) return data
+  const questions = new Map(bank.questions.map(question => [question.id, question]))
+  const at = Math.min(now, session.exam.endsAt)
+  const attempts = session.order.flatMap(id => {
+    const question = questions.get(id)
+    const response = session.exam?.responses[id]
+    return question && response?.length ? [{ sessionId: session.id, questionId: id, bankId: bank.id, response,
+      outcome: grade(question, response), at }] : []
+  })
+  return { ...replaceSession(data, { ...session, finished: true, updatedAt: at }), attempts: [...data.attempts, ...attempts] }
 }
 
 export function replaceSession(data: StudyData, session: Session): StudyData {
@@ -153,6 +197,10 @@ export function editBankQuestion(data: StudyData, bankId: string, edited: Questi
     .map(attempt => [attempt.sessionId, attempt]))
   const outcomes = new Map<Attempt, Outcome>()
   const sessions = data.sessions.map(session => {
+    const examAnswer = session.exam?.responses[edited.id]
+    if (!session.finished && session.exam && examAnswer) return { ...session, exam: {
+      ...session.exam, responses: { ...session.exam.responses, [edited.id]: validDraft(examAnswer) },
+    } }
     const pending = session.parked?.[edited.id]
     if (pending) return { ...session, parked: { ...session.parked, [edited.id]: { ...pending, draft: validDraft(pending.draft) } } }
     if (!open.has(session.id)) return session
@@ -177,12 +225,12 @@ export function editBankQuestion(data: StudyData, bankId: string, edited: Questi
 }
 
 export function getWrongIds(attempts: Attempt[]) {
-  const wrong = new Set<string>()
+  const latest = new Map<string, Attempt>()
   for (const attempt of attempts) {
-    if (attempt.outcome === 'wrong') wrong.add(attempt.questionId)
-    if (attempt.outcome === 'correct') wrong.delete(attempt.questionId)
+    if (attempt.outcome === 'ungraded') continue
+    if ((latest.get(attempt.questionId)?.at ?? -Infinity) <= attempt.at) latest.set(attempt.questionId, attempt)
   }
-  return wrong
+  return new Set([...latest.values()].filter(attempt => attempt.outcome === 'wrong').map(attempt => attempt.questionId))
 }
 
 export function summarize(attempts: Attempt[]) {

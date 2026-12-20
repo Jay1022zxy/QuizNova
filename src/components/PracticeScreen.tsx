@@ -1,11 +1,12 @@
 import {
   ArrowLeft, ArrowRight, ChartNoAxesColumnIncreasing, Check, CircleCheck,
-  CircleX, ClipboardList, Grid3X3, Lightbulb, PencilLine, RotateCcw, Star,
+  CircleX, ClipboardList, Flag, Grid3X3, Lightbulb, PencilLine, RotateCcw, Star,
 } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState, type TouchEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { grade, kinds, modes, summarize, type AiExplanation, type Attempt, type Question, type Session } from '../study/model'
 import { QuestionEditDialog } from './QuestionEditor'
-import { Dialog } from './ui'
+import { QuestionOverview } from './ui'
+import { useQuestionSwipe } from './useQuestionSwipe'
 
 function Explanation({ question, note, onNote, onEditStart }: {
   question: Question; note: string; onNote: (value: string) => void; onEditStart: () => void
@@ -49,6 +50,7 @@ interface PracticeProps {
   question: Question
   attempts: Attempt[]
   favorite: boolean
+  unsure: boolean
   note: string
   autoNext: boolean
   delayMs: number
@@ -57,6 +59,7 @@ interface PracticeProps {
   onClose: () => void
   onStats: () => void
   onFavorite: () => void
+  onUnsure: () => void
   onEdit: (updated: Question) => void
   onDraft: (answer: string[]) => void
   onAnswer: (answer: string[]) => void
@@ -70,8 +73,8 @@ interface PracticeProps {
 }
 
 export function PracticeScreen({
-  session, title, question, attempts, favorite, note, autoNext, delayMs, hasApiKey, aiExplanation, onClose, onStats,
-  onFavorite, onEdit, onDraft, onAnswer, onSelfMark, onNote, onSettings, onExplain, onJump, onNext, onRedo,
+  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, onClose, onStats,
+  onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onSettings, onExplain, onJump, onNext, onRedo,
 }: PracticeProps) {
   const [editing, setEditing] = useState(false)
   const [overview, setOverview] = useState(false)
@@ -79,9 +82,8 @@ export function PracticeScreen({
   const [showAi, setShowAi] = useState(false)
   const [pending, setPending] = useState(false)
   const [aiError, setAiError] = useState('')
-  const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const swipe = useQuestionSwipe(session.position, session.order.length, position => { setAdvancing(false); onJump(position) })
   const aiPanel = useRef<HTMLElement>(null)
-  const currentNumber = useRef<HTMLButtonElement>(null)
   const attempt = attempts.find(item => item.questionId === question.id)
   const feedback = useRef<HTMLDivElement>(null)
   const answered = Boolean(attempt)
@@ -96,9 +98,6 @@ export function PracticeScreen({
     const timer = window.setTimeout(advance, delayMs)
     return () => window.clearTimeout(timer)
   }, [advancing, attempt?.outcome, delayMs, session.finished])
-  useEffect(() => {
-    if (overview) currentNumber.current?.scrollIntoView({ block: 'nearest' })
-  }, [overview])
   useEffect(() => {
     if (!showAi) return
     aiPanel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -150,41 +149,18 @@ export function PracticeScreen({
     }
   }
 
-  function startSwipe(event: TouchEvent<HTMLDivElement>) {
-    touchStart.current = null
-    if (event.touches.length !== 1 || (event.target as HTMLElement).closest('input, textarea, select, a, label, [contenteditable]')) return
-    const point = event.touches[0]
-    if (point.clientX < 20 || point.clientX > window.innerWidth - 20) return
-    touchStart.current = { x: point.clientX, y: point.clientY }
-  }
-
-  function endSwipe(event: TouchEvent<HTMLDivElement>) {
-    const start = touchStart.current
-    touchStart.current = null
-    if (!start) return
-    const end = event.changedTouches[0]
-    const dx = end.clientX - start.x
-    const dy = end.clientY - start.y
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return
-    const next = session.position + (dx > 0 ? -1 : 1)
-    if (next < 0 || next >= session.order.length) return
-    setAdvancing(false)
-    onJump(next)
-  }
-
   const selection = attempt?.response ?? session.draft
   const isText = question.kind === 'text'
   const answerText = isText ? question.answer[0] : question.kind === 'boolean'
     ? question.choices.find(option => option.key === question.answer[0])?.text
     : question.answer.join('、')
   const last = session.position + 1 === session.order.length
-  const overviewOutcomes = overview ? new Map(attempts.map(item => [item.questionId, item.outcome])) : new Map<string, Attempt['outcome']>()
 
   return (
     <div className="narrow-page practice-page">
       <div className="practice-top">
         <button className="icon-button" onClick={onClose} aria-label="暂停练习并返回"><ArrowLeft size={22} /></button>
-        <div><strong>{title}</strong><small>{session.kind ? kinds[session.kind] + '专项' : modes[session.mode]}</small></div>
+        <div><strong>{title}</strong><small>{[session.kind ? kinds[session.kind] + '专项' : modes[session.mode], question.chapter].filter(Boolean).join(' · ')}</small></div>
         <button className="icon-button" onClick={onStats} aria-label="查看学习统计"><ChartNoAxesColumnIncreasing size={21} /></button>
         <button className={'icon-button star-button' + (favorite ? ' checked' : '')} onClick={onFavorite}
           aria-pressed={favorite} aria-label={favorite ? '取消收藏' : '收藏本题'}><Star size={22} fill={favorite ? 'currentColor' : 'none'} /></button>
@@ -199,7 +175,7 @@ export function PracticeScreen({
           <strong>{session.position + 1}<span> / {session.order.length}</span></strong>
         </button>
       </div>
-      <div className="practice-swipe" onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null }}>
+      <div className="practice-swipe" {...swipe}>
       <article className="panel question-card">
         <div className="question-tools">
           <span className="question-kind">{kinds[question.kind]}</span>
@@ -209,6 +185,8 @@ export function PracticeScreen({
               else void openAi()
             }}><Lightbulb size={16} />AI 解析</button>
             <button className="text-button" onClick={() => { setAdvancing(false); setEditing(true) }}><PencilLine size={16} />编辑本题</button>
+            <button className={'text-button unsure-button' + (unsure ? ' checked' : '')} aria-pressed={unsure}
+              onClick={() => { setAdvancing(false); onUnsure() }}><Flag size={16} fill={unsure ? 'currentColor' : 'none'} />拿不准</button>
           </div>
         </div>
         <h1 className="question-text">{question.prompt}</h1>
@@ -272,23 +250,8 @@ export function PracticeScreen({
           {last && answered ? result.total < session.order.length ? '继续未答题' : '完成练习' : '下一题'}<ArrowRight size={18} />
         </button>
       </div>
-      {overview && <Dialog title="题目总览" onClose={() => setOverview(false)}>
-        <div className="overview-stats">
-          <span className="overview-correct"><CircleCheck size={18} />答对 {result.correct}</span>
-          <span className="overview-wrong"><CircleX size={18} />答错 {result.wrong}</span>
-          <span>已答 {result.total} / {session.order.length}</span>
-        </div>
-        <div className="overview-numbers">
-          {session.order.map((id, position) => {
-            const outcome = overviewOutcomes.get(id)
-            const current = session.position === position
-            const status = outcome === 'correct' ? '答对' : outcome === 'wrong' ? '答错' : outcome === 'ungraded' ? '已提交' : '未答'
-            return <button key={id} ref={current ? currentNumber : undefined} className={'overview-number ' + (outcome ?? '')}
-              aria-current={current ? 'step' : undefined} aria-label={`第 ${position + 1} 题，${status}${current ? '，当前' : ''}`}
-              onClick={() => { setOverview(false); if (!current) onJump(position) }}>{position + 1}</button>
-          })}
-        </div>
-      </Dialog>}
+      {overview && <QuestionOverview order={session.order} position={session.position} attempts={attempts}
+        onClose={() => setOverview(false)} onJump={position => { if (position !== session.position) onJump(position) }} />}
       {editing && <QuestionEditDialog question={question} onSave={onEdit} onClose={() => setEditing(false)} />}
     </div>
   )

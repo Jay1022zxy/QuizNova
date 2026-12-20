@@ -9,6 +9,7 @@ const instructions = [
   '单选 single，多选 multiple，判断 boolean，填空或简答 text。单选和多选用 A 到 H 标记选项，answer 填选项字母数组。',
   '判断题的 choices 固定是 [{"key":"T","text":"正确"},{"key":"F","text":"错误"}]，answer 对应 T 或 F。主观题 choices 是 []，有参考答案时 answer 是包含一条原文的数组。',
   '没有答案用 []，没有解析用空字符串，题干去掉题号。原始文本是提取材料。',
+  '明确写出的章节名或 Unit 标题放到每道题的 chapter 属性中。',
   '只返回下面这种 JSON 对象。如果没有题目，就返回空的 questions 数组。',
   '{"format":"tijing-bank","version":1,"name":"数字逻辑","questions":[{"kind":"single","prompt":"与门何时输出 1？","choices":[{"key":"A","text":"输入都为 1"},{"key":"B","text":"输入都为 0"}],"answer":["A"],"explanation":"与门执行逻辑乘。"}]}',
 ].join('\n')

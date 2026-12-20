@@ -12,7 +12,8 @@ export function cleanQuestion(question: DraftQuestion): DraftQuestion {
   const answer = question.kind === 'text'
     ? question.answer.map(value => value.trim()).filter(Boolean)
     : question.answer.filter(key => choices.some(option => option.key === key))
-  return { ...question, choices, answer, prompt: question.prompt.trim(), explanation: question.explanation.trim() }
+  return { ...question, choices, answer, prompt: question.prompt.trim(), explanation: question.explanation.trim(),
+    chapter: question.chapter?.trim() || undefined }
 }
 
 export function questionValid(question: DraftQuestion) {
@@ -65,6 +66,10 @@ export function QuestionEditor({ question, onChange }: { question: DraftQuestion
         <select value={question.kind} onChange={event => changeKind(event.target.value as QuestionKind)}>
           {Object.entries(kinds).map(([kind, title]) => <option key={kind} value={kind}>{title}</option>)}
         </select>
+      </label>
+      <label className="field">章节
+        <input value={question.chapter ?? ''} placeholder="可选，例如 Unit 2"
+          onChange={event => onChange({ ...question, chapter: event.target.value })} />
       </label>
       <label className="field">题干<textarea rows={3} value={question.prompt} onChange={event => onChange({ ...question, prompt: event.target.value })} /></label>
       {question.kind === 'text'

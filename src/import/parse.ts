@@ -5,6 +5,7 @@ type Field = 'body' | 'answer' | 'explanation'
 interface Entry {
   number: string
   kind?: QuestionKind
+  chapter?: string
   body: string[]
   answer: string[]
   explanation: string[]
@@ -14,7 +15,8 @@ interface Entry {
 const kindNames = /单项选择题|单选题|不定项选择题|多项选择题|多选题|判断题|填空题|简答题|问答题|解答题|计算题|术语翻译|英文释义配对|选择题/
 const numberStart = /^(?:(?:Question|Q|题目)\s*)?(?:第\s*)?(\d{1,4})\s*(?:[.．](?:(?!\d)|(?=\d{1,4}\s*(?:年|世纪))|\d{1,3}[.．](?=[\u3400-\u9fff]))|[、)）:：]|题\s*[\s.．、:：]*)\s*(.*)$/i
 const spacedNumber = /^(\d{1,4})\s+(\D.*)$|^(0\d{1,3})$/
-const unitStart = /^Unit\s*\d+\s*[\u3400-\u9fff]+(?:\s+|(?=[A-Z])|$)(.*)$/i
+const unitStart = /^(Unit\s*\d+\s*[\u3400-\u9fff、，·（）]+)(?:\s+|(?=[A-Z])|$)(.*)$/i
+const chapterHeading = /^(?:第\s*[一二三四五六七八九十\d]+\s*章|导论(?:\s|$))/
 const markup = /[【\[]\s*(答案解析|参考答案|正确答案|参考解答|标准答案|答案|解析|讲解|解答|详解|Answer|Explanation)\s*[】\]]\s*[:：]?|(?:答案解析|参考答案|正确答案|参考解答|标准答案|答案|解析|讲解|解答|详解|Answer|Explanation)\s*[:：]|(?:^|(?<=\s))(参考答案|正确答案|标准答案|答案|解析|讲解|详解)(?=\s|$)\s*/gi
 const choices = /(^|[\s;；]|(?<=[\u3400-\u9fff。！？：]))(?:[(（]([A-H])[)）]|([A-H])\s*[.．、)）:：])\s*/gi
 const answerInStem = /[（(]\s*([A-H](?:[\s、,，]*[A-H])*|√|×|正确|错误|对|错)\s*[）)]/i
@@ -43,11 +45,13 @@ function numbered(line: string, kind?: QuestionKind) {
   const number = match?.[1] ?? spaced?.[1] ?? spaced?.[3]
   if (!number || Number(number) === 0) return
   const rawStem = match?.[2] ?? spaced?.[2] ?? ''
-  const stem = rawStem.match(unitStart)?.[1] ?? rawStem
+  const unit = rawStem.match(unitStart)
+  const stem = unit?.[2] ?? rawStem
   const stemType = stem.match(new RegExp('^[【\\[(（]\\s*(' + kindNames.source + ')\\s*[】\\])）]\\s*'))
   return {
     number: String(Number(number)),
     kind: stemType ? kindFor(stemType[1]) : kind,
+    chapter: unit?.[1],
     text: stemType ? stem.slice(stemType[0].length) : stem,
     spaced: !match,
   }
@@ -161,6 +165,8 @@ function toQuestion(entry: Entry, appendix?: Entry): DraftQuestion | undefined {
     const keys = choiceKeys(rawAnswer, options)
     kind = kind === 'multiple' || keys.length > 1 ? 'multiple' : 'single'
     answer = keys
+  } else if (kind === 'single' || kind === 'multiple') {
+    answer = []
   } else {
     kind = 'text'
     answer = rawAnswer.trim() ? [rawAnswer.trim()] : []
@@ -169,6 +175,7 @@ function toQuestion(entry: Entry, appendix?: Entry): DraftQuestion | undefined {
   return {
     prompt: prompt.trim(), kind, choices: kind === 'boolean' ? [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }] : options, answer,
     explanation: (entry.explanation.length ? entry.explanation : appendix?.explanation)?.join('\n') ?? '',
+    ...(entry.chapter && { chapter: entry.chapter }),
   }
 }
 
@@ -177,6 +184,7 @@ export function parseQuestions(text: string): DraftQuestion[] {
   const answers: Entry[] = []
   let current: Entry | undefined
   let kind: QuestionKind | undefined
+  let chapter: string | undefined
   let appendix = false
 
   const lines = text.split(/\r?\n/).map(line => line
@@ -188,10 +196,13 @@ export function parseQuestions(text: string): DraftQuestion[] {
     if (/^(?:查证资料|参考资料|参考文献|References)\s*$/i.test(line) && questions.length) break
     if (kind === 'text' && /^第\s*\d+\s*组/.test(line)) {
       current = undefined
+      chapter = line.match(/Unit\s*\d+.*$/i)?.[0].match(unitStart)?.[1]
       continue
     }
-    if (/^(?:第\s*[一二三四五六七八九十\d]+\s*章|导论(?:\s|$))/.test(line)) {
+    const possibleChapter = line.replace(/^#{1,6}\s+/, '')
+    if (chapterHeading.test(possibleChapter)) {
       current = undefined
+      chapter = possibleChapter
       kind = undefined
       appendix = false
       continue
@@ -215,7 +226,7 @@ export function parseQuestions(text: string): DraftQuestion[] {
       const compact = compactAnswers(answerRow?.[1] ?? line)
       if (compact.length) {
         if (answerRow && !appendix) { appendix = true; kind = undefined }
-        for (const answer of compact) answers.push({ ...answer, kind })
+        for (const answer of compact) answers.push({ ...answer, kind, chapter })
         current = answers.at(-1)
         if (current) current.field = 'explanation'
         continue
@@ -223,15 +234,17 @@ export function parseQuestions(text: string): DraftQuestion[] {
     }
 
     const unit = appendix ? null : line.match(unitStart)
-    if (unit && !unit[1]) {
+    if (!appendix && ((unit && !unit[2]) || /^Unit\s*\d+$/i.test(line))) {
+      chapter = unit?.[1] ?? line
       current = undefined
       continue
     }
     if (unit && current && !current.body.length && !current.answer.length) {
-      appendLine(current, unit[1])
+      current.chapter = unit[1]
+      appendLine(current, unit[2])
       continue
     }
-    const start = unit ? { number: '@' + index, kind, text: unit[1], spaced: false } : numbered(line, kind)
+    const start = unit ? { number: '@' + index, kind, text: unit[2], chapter: unit[1], spaced: false } : numbered(line, kind)
     if (start && !start.text && current?.field === 'body' && current.body.length &&
         /^[1-9]\d*[.．]$/.test(line) && Number(start.number) !== Number(current.number) + 1) {
       appendLine(current, line)
@@ -244,6 +257,7 @@ export function parseQuestions(text: string): DraftQuestion[] {
     }
     if (start) {
       current = entryFor(start.number, start.kind)
+      current.chapter = start.chapter ?? chapter
       if (appendix) current.field = 'answer'
       appendLine(current, start.text)
       if (appendix) answers.push(current)
@@ -261,7 +275,9 @@ export function parseQuestions(text: string): DraftQuestion[] {
   }
   const indexed = new Map<Entry, Entry>()
   for (const answer of answers) {
-    const peers = questionsByNumber.get(answer.number) ?? []
+    const numberedPeers = questionsByNumber.get(answer.number) ?? []
+    const chapterPeers = answer.chapter ? numberedPeers.filter(question => question.chapter === answer.chapter) : []
+    const peers = chapterPeers.length ? chapterPeers : numberedPeers
     const matches = answer.kind
       ? peers.filter(question => question.kind === answer.kind || (peers.length === 1 && question.kind === undefined))
       : peers

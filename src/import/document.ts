@@ -1,5 +1,5 @@
 import type { Bank } from '../study/model'
-import { deserializeBank } from '../study/bankFile'
+import { readTijingFile } from '../study/bankFile'
 import { joinPdfPages, readPageText, type PdfPageText } from './pdfLayout'
 import { readWord } from './word'
 
@@ -48,7 +48,7 @@ async function readPdf(bytes: ArrayBuffer, onProgress: (text: string) => void) {
 
 export async function readDocument(file: File, onProgress: (text: string) => void) {
   const type = fileType(file)
-  if (type === 'tijing') return { type, ...deserializeBank(await file.text()) }
+  if (type === 'tijing') return readTijingFile(await file.text())
   const bytes = await file.arrayBuffer()
   const raw = type === 'pdf' ? await readPdf(bytes, onProgress) : await readWord(bytes)
   const text = raw.trim()

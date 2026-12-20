@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deserializeBank, restoreBankRecords, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
-import { moveSession, sessionResults } from '../src/study/model.ts'
-import type { Bank } from '../src/study/model'
+import { deserializeBank, readTijingFile, restoreBackup, restoreBankRecords, serializeBackup, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
+import { createExam, finishExam, getWrongIds, moveSession, selectQuestions, sessionResults } from '../src/study/model.ts'
+import type { Bank, StudyData } from '../src/study/model'
 
 const bank: Bank = {
   id: 'original', name: '练习题库', source: 'pdf',
@@ -102,4 +102,63 @@ test('旧版空白题库仍可导入，损坏的练习记录不会串到其他�
   assert.equal(deserializeBank(JSON.stringify(legacy)).questions[0].explanation, '原解析')
   const invalid = { ...legacy, version: 2, records: { questionIds: ['q1'], attempts: [], sessions: [], favorites: ['other'], notes: {} } }
   assert.throws(() => deserializeBank(JSON.stringify(invalid)), /练习记录格式不正确/)
+})
+
+test('全量备份恢复章节、待巩固、跨题库续做及考试草稿', () => {
+  const other: Bank = { id: 'other-bank', name: '第二份题库', source: 'docx', questions: [{
+    id: 'other', kind: 'boolean', prompt: '一道判断题。', choices: [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }],
+    answer: ['T'], explanation: '解析', chapter: '第二章',
+  }] }
+  const exam = createExam(other.questions, other.id, { boolean: 1 }, 5, { chapter: '第二章' }, 100)
+  assert.ok(exam?.exam)
+  exam.exam.responses.other = ['T']
+  const data: StudyData = {
+    ...study, banks: [bank, other], unsure: ['other'], aiExplanations: { other: { text: '扩展解释', cost: 0.00001 } },
+    sessions: [study.sessions[0], exam, { ...study.sessions[0], id: 'mixed', bankId: null, mode: 'unsure',
+      order: ['q1', 'other'], position: 1, draft: ['T'] }],
+    attempts: [{ ...study.attempts[0], sessionId: 'mixed', questionId: 'q1' }, {
+      ...study.attempts[0], sessionId: 'mixed', questionId: 'other', bankId: other.id,
+    }],
+  }
+  const backup = readTijingFile(serializeBackup(data))
+  assert.equal(backup.type, 'backup')
+  if (backup.type !== 'backup') return
+  let id = 0
+  const restored = restoreBackup(backup, () => `restored-${++id}`)
+  const copied = restored.banks[1].questions[0]
+  const resumed = restored.sessions.find(session => session.mode === 'unsure')!
+  const restoredExam = restored.sessions.find(session => session.mode === 'exam')!
+  assert.equal(copied.chapter, '第二章')
+  assert.deepEqual(restored.unsure, [copied.id])
+  assert.equal(resumed.order[resumed.position], copied.id)
+  assert.deepEqual(resumed.draft, ['T'])
+  assert.equal(sessionResults(resumed, restored.attempts).length, 2)
+  assert.deepEqual(restoredExam.exam?.responses, { [copied.id]: ['T'] })
+  assert.equal(restoredExam.exam?.endsAt, exam.exam.endsAt)
+  assert.equal(restored.aiExplanations[copied.id].text, '扩展解释')
+})
+
+test('只抽所选范围的未做题，考试交卷按截止时间记录且只结算一次', () => {
+  const template = { kind: 'single' as const, choices: [{ key: 'A', text: '甲' }, { key: 'B', text: '乙' }],
+    answer: ['A'], explanation: '', chapter: '第一章' }
+  const questions = [
+    { ...template, id: 'new', prompt: '第一题' }, { ...template, id: 'done', prompt: '第二题' },
+    { ...template, id: 'elsewhere', prompt: '其他章', chapter: '第二章' }, { ...template, id: 'missing', prompt: '缺答案', answer: [] },
+  ]
+  const scope = { chapter: '第一章', unansweredOnly: true }
+  const available = selectQuestions(questions, scope, new Set(['done']))
+  assert.deepEqual(available.map(question => question.id), ['new', 'missing'])
+  const exam = createExam(available, bank.id, { single: 2 }, 1, scope, 1_000)
+  assert.ok(exam?.exam)
+  assert.deepEqual(exam.order, ['new'])
+  exam.exam.responses.new = ['B']
+  const data: StudyData = {
+    banks: [{ ...bank, questions }], sessions: [exam], notes: {}, aiExplanations: {}, favorites: [], unsure: [],
+    attempts: [{ bankId: bank.id, sessionId: 'later', questionId: 'new', response: ['A'], outcome: 'correct', at: 62_000 }],
+  }
+  const finished = finishExam(data, exam, 80_000)
+  assert.equal(finished.attempts.at(-1)?.at, 61_000)
+  assert.equal(finished.attempts.at(-1)?.outcome, 'wrong')
+  assert.deepEqual([...getWrongIds(finished.attempts)], [])
+  assert.equal(finishExam(finished, finished.sessions[0], 85_000), finished)
 })

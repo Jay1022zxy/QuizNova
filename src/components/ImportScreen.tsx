@@ -3,16 +3,17 @@ import { useRef, useState } from 'react'
 import { readDocument } from '../import/document'
 import { parseWithDeepSeek } from '../import/deepseek'
 import { parseQuestions } from '../import/parse'
-import { restoreBankRecords, type StudyRecords } from '../study/bankFile'
-import { kinds, makeId, type Bank, type DraftQuestion } from '../study/model'
+import { restoreBackup, restoreBankRecords, type StudyRecords } from '../study/bankFile'
+import { kinds, makeId, type Bank, type DraftQuestion, type StudyData } from '../study/model'
 import { cleanQuestion, QuestionEditor, questionValid } from './QuestionEditor'
 
 const initialLimit = 30
-const formatExample = '1. 二输入与门何时输出 1？\nA. 两个输入都为 0\nB. 两个输入都为 1\n答案：B\n解析：两个输入均为 1 时，与门输出 1。'
-const formatPrompt = '请按示例整理题库。每题单独编号，选项分行，答案和解析紧跟题目。保留原文，缺失的答案或解析留空。\n\n' + formatExample
+const formatExample = '第一章 数字逻辑\n一、单选题\n1. 二输入与门何时输出 1？\nA. 两个输入都为 0\nB. 两个输入都为 1\n答案：B\n解析：两个输入均为 1 时，与门输出 1。'
+const formatPrompt = '请按示例整理题库。保留原有章节和题型标题，每题单独编号，选项分行，答案和解析紧跟题目。缺失的答案或解析留空。\n\n' + formatExample
 
-export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
-  onBack: () => void; onImport: (bank: Bank, records?: StudyRecords) => void; apiKey: string; onKeyChange: (value: string) => void
+export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange }: {
+  onBack: () => void; onImport: (bank: Bank, records?: StudyRecords) => void; onRestore: (data: StudyData) => void
+  apiKey: string; onKeyChange: (value: string) => void
 }) {
   const picker = useRef<HTMLInputElement>(null)
   const [document, setDocument] = useState<Awaited<ReturnType<typeof readDocument>>>()
@@ -25,11 +26,13 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
   const [problem, setProblem] = useState('')
   const [dragging, setDragging] = useState(false)
   const [method, setMethod] = useState<'local' | 'deepseek'>('local')
+  const [filter, setFilter] = useState<'all' | 'issues' | 'missing' | 'invalid' | 'duplicate'>('all')
 
   function preview(questions: DraftQuestion[], originalIds?: string[]) {
     setRows(questions.map((question, index) => ({ id: makeId(), question, originalId: originalIds?.[index] })))
     setOpenRow('')
     setLimit(initialLimit)
+    setFilter('all')
   }
 
   async function parse(text: string) {
@@ -62,6 +65,9 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
         setMethod('local')
         setRaw('')
         preview(result.questions, result.records?.questionIds)
+      } else if (result.type === 'backup') {
+        setRaw('')
+        preview([])
       } else {
         setRaw(result.text)
         preview([])
@@ -74,12 +80,25 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
     }
   }
 
-  const missing = rows.filter(({ question }) => !cleanQuestion(question).answer.length).length
-  const invalid = rows.filter(({ question }) => !questionValid(question)).length
+  const groups = new Map<string, number>()
+  const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
+  const reviewed = rows.map((row, index) => {
+    const { question } = row
+    const duplicateKey = question.prompt.trim() ? JSON.stringify([normalize(question.prompt),
+      question.choices.map(option => normalize(option.text)).sort()]) : ''
+    if (duplicateKey) groups.set(duplicateKey, (groups.get(duplicateKey) ?? 0) + 1)
+    return { ...row, index, duplicateKey, missing: !cleanQuestion(question).answer.length, invalid: !questionValid(question) }
+  }).map(row => ({ ...row, duplicate: (groups.get(row.duplicateKey) ?? 0) > 1 }))
+  const missing = reviewed.filter(row => row.missing).length
+  const invalid = reviewed.filter(row => row.invalid).length
+  const duplicates = reviewed.filter(row => row.duplicate).length
+  const issues = reviewed.filter(row => row.missing || row.invalid || row.duplicate).length
+  const visibleRows = reviewed.filter(row => filter === 'all' || row.id === openRow ||
+    (filter === 'issues' ? row.missing || row.invalid || row.duplicate : row[filter]))
   const records = document?.type === 'tijing' ? document.records : undefined
 
   function saveBank() {
-    if (!document) return
+    if (!document || document.type === 'backup') return
     const bank: Bank = {
       id: makeId(), name: name.trim(), source: document.type,
       questions: rows.map(({ id, question }) => ({ ...cleanQuestion(question), id })),
@@ -91,7 +110,7 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
   return (
     <div className="narrow-page">
       <button className="text-button back-link" onClick={onBack}><ArrowLeft size={17} />返回题库</button>
-      <div className="page-heading"><div><h1>导入题库</h1><p>选择 PDF、Word 或收到的题境题库。</p></div></div>
+      <div className="page-heading"><div><h1>导入题库</h1><p>选择 PDF、Word、题境题库或全量备份。</p></div></div>
       <input ref={picker} hidden type="file" accept=".pdf,.docx,.json,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         aria-label="选择题库文件" onChange={event => {
           const file = event.target.files?.[0]
@@ -101,7 +120,7 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
       {problem && <p className="notice error" role="alert">{problem}</p>}
       {progress && <p className="notice" role="status"><LoaderCircle size={18} className="spinner" />{progress}</p>}
 
-      {document?.type !== 'tijing' && <section className="panel import-method">
+      {document?.type !== 'tijing' && document?.type !== 'backup' && <section className="panel import-method">
         <fieldset disabled={Boolean(progress)}>
           <legend>解析方式</legend>
           <div className="method-options">
@@ -139,13 +158,25 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
           <p>本地识别不准时，可以请 AI 按推荐格式整理，再保存在 Word 或 PDF 中导入。</p>
           <pre>{formatPrompt}</pre>
         </details>
-      </> : <>
+      </> : document.type === 'backup' ? <section className="panel import-details">
+        <div className="panel-heading"><h2>恢复全量备份</h2><button className="text-button" onClick={() => picker.current?.click()}>更换文件</button></div>
+        <p>{document.banks.length} 个题库 · {document.banks.reduce((count, bank) => count + bank.questions.length, 0)} 道题</p>
+        <p className="muted">恢复题库、练习记录、笔记和收藏。文件中的题库会添加到此设备。</p>
+        <button className="button primary" disabled={Boolean(progress)} onClick={() => onRestore(restoreBackup(document, makeId))}><Check size={18} />恢复全部题库</button>
+      </section> : <>
         <section className="panel import-details">
           <div className="panel-heading"><h2><FileText size={19} />导入预览</h2>
             <button className="text-button" disabled={Boolean(progress)} onClick={() => picker.current?.click()}>更换文件</button>
           </div>
           <label className="field">题库名称<input value={name} onChange={event => setName(event.target.value)} /></label>
           <p className="muted" role="status">识别到 {rows.length} 道题{missing ? ' · ' + missing + ' 道待补答案' : ''}{invalid ? ' · ' + invalid + ' 道题干或选项待补全' : ''}</p>
+          {rows.length > 0 && <label className="field">校对筛选
+            <select value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setLimit(initialLimit); setOpenRow('') }}>
+              <option value="all">全部题目（{rows.length}）</option><option value="issues">仅待校对（{issues}）</option>
+              <option value="missing">缺少答案（{missing}）</option><option value="invalid">题干或选项不完整（{invalid}）</option>
+              <option value="duplicate">疑似重复（{duplicates}）</option>
+            </select>
+          </label>}
           {records && <p className="muted">保存时会新建题库，并恢复文件中的练习记录和笔记。</p>}
           {document.type !== 'tijing' && method === 'local' && <details className="format-help">
             <summary>识别不准？查看推荐格式</summary>
@@ -160,12 +191,13 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
           </details>}
         </section>
         <section className="preview-list" aria-label="待导入题目">
-          {rows.slice(0, limit).map(({ id, question }, index) =>
+          {visibleRows.slice(0, limit).map(({ id, question, index, missing, invalid, duplicate }) =>
             <article className="panel preview-item" key={id}>
               <button className="preview-toggle" aria-expanded={openRow === id} onClick={() => setOpenRow(openRow === id ? '' : id)}>
                 <span className="number-tile">{index + 1}</span>
                 <span className="row-copy"><strong>{question.prompt || '新题目'}</strong>
-                  <small>{kinds[question.kind]} · {cleanQuestion(question).answer.length ? '已识别答案' : '待补答案'}{question.explanation.trim() ? ' · 有解析' : ''}</small>
+                  <small>{[kinds[question.kind], question.chapter, missing ? '待补答案' : '已识别答案', invalid && '待补全', duplicate && '疑似重复',
+                    question.explanation.trim() && '有解析'].filter(Boolean).join(' · ')}</small>
                 </span>
                 <ChevronDown size={18} className={openRow === id ? 'rotated' : ''} />
               </button>
@@ -175,7 +207,8 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
               </div>}
             </article>
           )}
-          {rows.length > limit && <button className="button secondary" onClick={() => setLimit(limit + initialLimit)}>显示更多题目</button>}
+          {rows.length > 0 && !visibleRows.length && <p className="muted">没有符合此筛选的题目。</p>}
+          {visibleRows.length > limit && <button className="button secondary" onClick={() => setLimit(limit + initialLimit)}>显示更多题目</button>}
         </section>
         <div className="import-actions">
           <button className="button secondary" onClick={() => {

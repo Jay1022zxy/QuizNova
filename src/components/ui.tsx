@@ -1,6 +1,6 @@
 import {
   ArrowDownToLine, BookCopy, BookOpen, ChartNoAxesColumnIncreasing,
-  Check, ChevronRight, CircleHelp, FileText, Star, X,
+  Check, ChevronRight, CircleCheck, CircleHelp, CircleX, FileText, Flag, Star, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { recentDays, summarize, type Attempt, type Bank } from '../study/model'
@@ -42,6 +42,7 @@ export function BankRow({ bank, onOpen }: { bank: Bank; onOpen: () => void }) {
 export const collectionInfo = {
   wrong: { label: '错题本', icon: CircleHelp, className: 'mistake', empty: '还没有错题', detail: '答错的题会自动收录，答对后移出。' },
   favorite: { label: '收藏夹', icon: Star, className: 'amber', empty: '还没有收藏', detail: '练习时点星标，想复习的题就会出现在这里。' },
+  unsure: { label: '待巩固', icon: Flag, className: 'amber', empty: '还没有待巩固题目', detail: '答题时标记「拿不准」，之后可集中复习。' },
 }
 
 export function CollectionTile({ type, total, onOpen }: { type: keyof typeof collectionInfo; total: number; onOpen: () => void }) {
@@ -114,6 +115,33 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
       </div>
     </dialog>
   )
+}
+
+export function QuestionOverview({ order, position, attempts, answers, onClose, onJump }: {
+  order: string[]; position: number; attempts?: Attempt[]; answers?: ReadonlySet<string>
+  onClose: () => void; onJump: (position: number) => void
+}) {
+  const currentNumber = useRef<HTMLButtonElement>(null)
+  const outcomes = new Map(attempts?.map(attempt => [attempt.questionId, attempt.outcome]))
+  const result = attempts && summarize(attempts)
+  useEffect(() => { currentNumber.current?.scrollIntoView({ block: 'nearest' }) }, [])
+  return <Dialog title="题目总览" onClose={onClose}>
+    <div className="overview-stats">
+      {result && <><span className="overview-correct"><CircleCheck size={18} />答对 {result.correct}</span>
+        <span className="overview-wrong"><CircleX size={18} />答错 {result.wrong}</span></>}
+      <span>已答 {result?.total ?? answers?.size ?? 0} / {order.length}</span>
+    </div>
+    <div className="overview-numbers">
+      {order.map((id, index) => {
+        const outcome = outcomes.get(id) ?? (answers?.has(id) ? 'ungraded' : undefined)
+        const current = position === index
+        const status = outcome === 'correct' ? '答对' : outcome === 'wrong' ? '答错' : outcome === 'ungraded' ? '已提交' : '未答'
+        return <button key={id} ref={current ? currentNumber : undefined} className={'overview-number ' + (outcome ?? '')}
+          aria-current={current ? 'step' : undefined} aria-label={`第 ${index + 1} 题，${status}${current ? '，当前' : ''}`}
+          onClick={() => { onClose(); onJump(index) }}>{index + 1}</button>
+      })}
+    </div>
+  </Dialog>
 }
 
 interface InstallPrompt extends Event {

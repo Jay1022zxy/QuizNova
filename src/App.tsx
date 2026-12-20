@@ -1,16 +1,19 @@
-import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, House, Settings, Star, Upload } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Flag, House, Settings, Star, Upload } from 'lucide-react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ImportScreen } from './components/ImportScreen'
 import { SettingsScreen } from './components/SettingsScreen'
 import { PracticeScreen } from './components/PracticeScreen'
+import { ExamScreen } from './components/ExamScreen'
 import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from './components/Screens'
 import { Brand, EmptyState, InstallButton } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
-  createSession, editBankQuestion, getWrongIds, grade, modes, moveSession, replaceSession, sessionResults,
-  type AiExplanation, type Bank, type PracticeMode, type Question, type QuestionKind, type Session, type StudyData,
+  createExam, createSession, editBankQuestion, finishExam, getWrongIds, grade, modes, moveSession, replaceSession,
+  sameScope, selectQuestions, sessionResults, type AiExplanation, type Bank, type ExamQuota, type PracticeMode,
+  type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
 import { useStudy } from './study/store'
+import { sampleBank } from './study/sample'
 import { usePreferences } from './preferences'
 
 const navigation = [
@@ -22,6 +25,7 @@ const navigation = [
 const collections = [
   { path: 'wrong', title: '错题本', icon: CircleHelp },
   { path: 'favorite', title: '收藏夹', icon: Star },
+  { path: 'unsure', title: '待巩固', icon: Flag },
 ] as const
 
 const readPath = () => window.location.hash.slice(1) || 'home'
@@ -48,36 +52,73 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   const [page, id] = path.split('/')
   const index = useMemo(() => new Map(data.banks.flatMap(bank => bank.questions.map(question => [question.id, { bank, question }] as const))), [data.banks])
   const wrong = useMemo(() => getWrongIds(data.attempts), [data.attempts])
+  const answeredIds = useMemo(() => new Set(data.attempts.map(attempt => attempt.questionId)), [data.attempts])
   const active = data.sessions.filter(session => !session.finished).sort((a, b) => b.updatedAt - a.updatedAt)[0]
   const bank = data.banks.find(item => item.id === id)
   const session = data.sessions.find(item => item.id === id)
   const selected = session && index.get(session.order[session.position])
+  const runningExam = data.sessions.some(item => item.exam && !item.finished)
+  const finishExpired = useEffectEvent(() => {
+    const now = Date.now()
+    update(current => current.sessions.reduce((next, item) => item.exam && !item.finished && item.exam.endsAt <= now
+      ? finishExam(next, item, now) : next, current))
+  })
+  useEffect(() => {
+    if (!runningExam) return
+    finishExpired()
+    const timer = window.setInterval(finishExpired, 1000)
+    return () => window.clearInterval(timer)
+  }, [runningExam])
 
-  function start(mode: PracticeMode, from: Bank | null, count?: number, kind?: QuestionKind) {
+  function start(mode: PracticeMode, from: Bank | null, count?: number, scope: PracticeScope = {}, questionId?: string) {
     const bankId = from?.id ?? null
-    const matches = (item: Session) => item.bankId === bankId && item.mode === mode && item.kind === kind
-    const existing = data.sessions.find(item => matches(item) && !item.finished)
+    const matches = (item: Session) => item.bankId === bankId && item.mode === mode && sameScope(item, scope)
+    const existing = data.sessions.findLast(item => matches(item) && !item.finished && (!questionId || item.order.includes(questionId)))
     if (existing) {
-      update(current => replaceSession(current, { ...existing, updatedAt: Date.now() }))
+      const opened = questionId ? moveSession(existing, existing.order.indexOf(questionId)) : existing
+      update(current => replaceSession(current, { ...opened, updatedAt: Date.now() }))
       go('practice/' + existing.id)
       return
     }
-    const ids = from ? from.questions.filter(question => (!kind || question.kind === kind) && (mode !== 'wrong' || wrong.has(question.id)))
-      .map(question => question.id)
-      : [...(mode === 'wrong' ? wrong : data.favorites)].filter(questionId => index.has(questionId))
+    const collection = mode === 'wrong' ? wrong : mode === 'unsure' ? new Set(data.unsure) : new Set(data.favorites)
+    const ids = from ? selectQuestions(from.questions, scope, answeredIds)
+      .filter(question => (mode !== 'wrong' && mode !== 'unsure') || collection.has(question.id)).map(question => question.id)
+      : [...collection].filter(questionId => index.has(questionId))
     if (!ids.length) return
-    const started = createSession(ids, mode, bankId, count, kind)
+    const created = createSession(ids, mode, bankId, count, scope)
+    const started = questionId ? moveSession(created, created.order.indexOf(questionId)) : created
     update(current => ({
       ...current, sessions: [...current.sessions.filter(item => !matches(item)), started],
     }))
     go('practice/' + started.id)
   }
 
+  function startExam(bank: Bank, scope: PracticeScope, quota: ExamQuota, minutes: number) {
+    const round = createExam(selectQuestions(bank.questions, scope, answeredIds), bank.id, quota, minutes, scope)
+    if (!round) return
+    update(current => ({ ...current, sessions: [...current.sessions, round] }))
+    go('practice/' + round.id)
+  }
+
   let content
-  if (page === 'library') content = <Library banks={data.banks} go={go} />
+  if (page === 'library') content = <Library study={data} go={go} />
   else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} wrongCount={wrong.size} />
   else if (page === 'settings') content = <SettingsScreen preferences={preferences} onChange={changePreferences} />
-  else if (page === 'import') content = <ImportScreen apiKey={preferences.apiKey} onKeyChange={apiKey => changePreferences({ apiKey })} onBack={() => go('library')} onImport={(imported, records) => {
+  else if (page === 'import') content = <ImportScreen apiKey={preferences.apiKey} onKeyChange={apiKey => changePreferences({ apiKey })} onBack={() => go('library')}
+    onRestore={backup => {
+      update(current => {
+        const pristine = current.banks.length === 1 && JSON.stringify(current.banks[0]) === JSON.stringify(sampleBank) &&
+          !current.sessions.length && !current.attempts.length && !current.favorites.length && !current.unsure.length &&
+          !Object.keys(current.notes).length && !Object.keys(current.aiExplanations).length
+        return {
+          banks: pristine ? backup.banks : [...backup.banks, ...current.banks], sessions: [...current.sessions, ...backup.sessions],
+          attempts: [...current.attempts, ...backup.attempts], favorites: [...current.favorites, ...backup.favorites],
+          unsure: [...current.unsure, ...backup.unsure], notes: { ...current.notes, ...backup.notes },
+          aiExplanations: { ...current.aiExplanations, ...backup.aiExplanations },
+        }
+      })
+      go('library')
+    }} onImport={(imported, records) => {
     update(current => ({
       ...current,
       banks: [imported, ...current.banks],
@@ -85,13 +126,15 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         sessions: [...current.sessions, ...records.sessions],
         attempts: [...current.attempts, ...records.attempts],
         favorites: [...current.favorites, ...records.favorites],
+        unsure: [...current.unsure, ...(records.unsure ?? [])],
         notes: { ...current.notes, ...records.notes },
       }),
     }))
     go('bank/' + imported.id)
   }} />
-  else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} study={data} onBack={() => go('library')}
-    onStart={(mode, count, kind) => start(mode, bank, count, kind)}
+  else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} study={data} answered={answeredIds} onBack={() => go('library')}
+    onStart={(mode, count, scope, questionId) => start(mode, bank, count, scope, questionId)}
+    onStartExam={(scope, quota, minutes) => startExam(bank, scope, quota, minutes)} onOpenSession={id => go('practice/' + id)}
     onEdit={edited => update(current => editBankQuestion(current, bank.id, edited))}
     onDelete={() => {
       const ids = new Set(bank.questions.map(question => question.id))
@@ -101,13 +144,14 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         sessions: current.sessions.filter(item => !item.order.some(questionId => ids.has(questionId))),
         attempts: current.attempts.filter(item => item.bankId !== bank.id),
         favorites: current.favorites.filter(questionId => !ids.has(questionId)),
+        unsure: current.unsure.filter(questionId => !ids.has(questionId)),
         notes: Object.fromEntries(Object.entries(current.notes).filter(([questionId]) => !ids.has(questionId))),
         aiExplanations: Object.fromEntries(Object.entries(current.aiExplanations).filter(([questionId]) => !ids.has(questionId))),
       }))
       go('library')
     }} />
-  else if (page === 'wrong' || page === 'favorite') {
-    const ids = page === 'wrong' ? [...wrong] : data.favorites
+  else if (page === 'wrong' || page === 'favorite' || page === 'unsure') {
+    const ids = page === 'wrong' ? [...wrong] : page === 'favorite' ? data.favorites : data.unsure
     const entries = ids.flatMap(questionId => {
       const entry = index.get(questionId)
       return entry ? [entry] : []
@@ -115,12 +159,34 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     content = <CollectionScreen type={page} entries={entries} banks={data.banks}
       onStart={bank => start(page, bank ?? null)}
       resumable={bankId => data.sessions.some(item => item.mode === page && item.bankId === bankId && !item.finished)} />
+  } else if (page === 'practice' && session?.exam && selected) {
+    content = <ExamScreen key={session.id} session={session} question={selected.question} title={selected.bank.name}
+      attempts={sessionResults(session, data.attempts)} onClose={() => go('bank/' + selected.bank.id)}
+      onJump={position => {
+        update(current => {
+          const live = current.sessions.find(item => item.id === session.id)
+          return live && position >= 0 && position < live.order.length
+            ? replaceSession(current, { ...live, position, updatedAt: Date.now() }) : current
+        })
+        window.scrollTo(0, 0)
+      }} onAnswer={response => update(current => {
+        const live = current.sessions.find(item => item.id === session.id)
+        if (!live?.exam || live.finished) return current
+        if (live.exam.endsAt <= Date.now()) return finishExam(current, live)
+        const responses = { ...live.exam.responses }
+        if (response.length) responses[selected.question.id] = response
+        else delete responses[selected.question.id]
+        return replaceSession(current, { ...live, exam: { ...live.exam, responses }, updatedAt: Date.now() })
+      })} onFinish={() => update(current => {
+        const live = current.sessions.find(item => item.id === session.id)
+        return live ? finishExam(current, live) : current
+      })} />
   } else if (page === 'practice' && session && selected) {
     const { question } = selected
     const roundId = session.id
     const attempts = sessionResults(session, data.attempts)
     const title = data.banks.find(item => item.id === session.bankId)?.name ?? modes[session.mode]
-    const destination = session.mode === 'wrong' ? 'wrong' : session.bankId ? 'bank/' + session.bankId : session.mode
+    const destination = session.mode === 'wrong' || session.mode === 'unsure' ? session.mode : session.bankId ? 'bank/' + session.bankId : session.mode
     const matches = (attempt: StudyData['attempts'][number]) => attempt.sessionId === roundId && attempt.questionId === question.id
     function updateRound(change: (current: StudyData, live: Session) => StudyData) {
       update(current => {
@@ -131,6 +197,10 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     }
     content = <PracticeScreen key={session.id + '/' + question.id} session={session} attempts={attempts} title={title} question={question}
       favorite={data.favorites.includes(question.id)} note={data.notes[question.id] ?? ''}
+      unsure={data.unsure.includes(question.id)} onUnsure={() => update(current => ({
+        ...current, unsure: current.unsure.includes(question.id)
+          ? current.unsure.filter(id => id !== question.id) : [...current.unsure, question.id],
+      }))}
       autoNext={preferences.autoNext} delayMs={preferences.delayMs}
       hasApiKey={Boolean(preferences.apiKey.trim())} aiExplanation={data.aiExplanations[question.id]}
       onSettings={() => go('settings')}
