@@ -8,8 +8,8 @@ import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from '.
 import { Brand, EmptyState, InstallButton, type BankOverviewStats } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
-  createExam, createSession, deleteBankQuestions, editBankQuestion, finishExam, getWrongIds, grade, makeId, modes, moveSession, replaceSession,
-  sameScope, saveBankExplanations, selectQuestions, sessionResults, type AiExplanation, type ApiUsage, type Bank, type ExamQuota, type PracticeMode,
+  createExam, createSession, deleteBankQuestions, editBankQuestion, finishExam, getWrongIds, grade, makeId, modes, moveSession, practiceView, replaceSession,
+  sameScope, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, type AiExplanation, type ApiUsage, type Bank, type ExamQuota, type PracticeMode,
   type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
 import { useStudy } from './study/store'
@@ -52,7 +52,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     window.scrollTo(0, 0)
   }
 
-  const [page, id, section] = path.split('/')
+  const [page, id] = path.split('/')
   const index = useMemo(() => new Map(data.banks.flatMap(bank => bank.questions.map(question => [question.id, { bank, question }] as const))), [data.banks])
   const wrong = useMemo(() => getWrongIds(data.attempts), [data.attempts])
   const answeredIds = useMemo(() => new Set(data.attempts.map(attempt => attempt.questionId)), [data.attempts])
@@ -122,7 +122,11 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   }
 
   let content
-  if (page === 'library') content = <Library study={data} go={go} />
+  function deleteBanks(ids: ReadonlySet<string>) {
+    update(current => selectStudyBanks(current, new Set(current.banks.filter(item => !ids.has(item.id)).map(item => item.id))))
+  }
+
+  if (page === 'library') content = <Library study={data} go={go} onDelete={deleteBanks} />
   else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} wrongCount={wrong.size} />
   else if (page === 'settings') content = <SettingsScreen preferences={preferences} onChange={changePreferences} />
   else if (page === 'import') content = <ImportScreen apiKey={preferences.apiKey} onKeyChange={apiKey => changePreferences({ apiKey })} onBack={() => go('library')}
@@ -156,8 +160,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     }))
     go('bank/' + imported.id)
   }} />
-  else if (page === 'bank' && bank) content = <BankScreen key={bank.id + '/' + (section ?? '')} bank={bank} study={data} answered={answeredIds}
-    startBatch={section === 'batch'} onLeaveBatch={() => { if (section === 'batch') go('bank/' + bank.id) }} onBack={() => go('library')}
+  else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} study={data} answered={answeredIds} onBack={() => go('library')}
     onStart={(mode, count, scope, questionId) => start(mode, bank, count, scope, questionId)}
     onStartExam={(scope, quota, minutes) => startExam(bank, scope, quota, minutes)} onOpenSession={id => go('practice/' + id)}
     onRename={name => update(current => ({
@@ -182,17 +185,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     })}
     onBatchDelete={ids => update(current => deleteBankQuestions(current, bank.id, ids))}
     onDelete={() => {
-      const ids = new Set(bank.questions.map(question => question.id))
-      update(current => ({
-        ...current,
-        banks: current.banks.filter(item => item.id !== bank.id),
-        sessions: current.sessions.filter(item => !item.order.some(questionId => ids.has(questionId))),
-        attempts: current.attempts.filter(item => item.bankId !== bank.id),
-        favorites: current.favorites.filter(questionId => !ids.has(questionId)),
-        unsure: current.unsure.filter(questionId => !ids.has(questionId)),
-        notes: Object.fromEntries(Object.entries(current.notes).filter(([questionId]) => !ids.has(questionId))),
-        aiExplanations: Object.fromEntries(Object.entries(current.aiExplanations).filter(([questionId]) => !ids.has(questionId))),
-      }))
+      deleteBanks(new Set([bank.id]))
       go('library')
     }} />
   else if (page === 'wrong' || page === 'favorite' || page === 'unsure') {
@@ -201,7 +194,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       const entry = index.get(questionId)
       return entry ? [entry] : []
     })
-    content = <CollectionScreen type={page} entries={entries} banks={data.banks}
+    content = <CollectionScreen key={page} type={page} entries={entries} banks={data.banks}
       onStart={bank => start(page, bank ?? null)}
       resumable={bankId => data.sessions.some(item => item.mode === page && item.bankId === bankId && !item.finished)} />
   } else if (page === 'practice' && session?.exam && selected) {
@@ -301,6 +294,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         return { ...current, notes }
       })}
       onToggleAnswer={() => updateRound((current, live) => replaceSession(current, { ...live, answersHidden: !live.answersHidden }))}
+      onViewChange={view => updateRound((current, live) => replaceSession(current, { ...live, view, updatedAt: Date.now() }))}
       onRedo={() => {
         updateRound((current, live) => live.retrying || !current.attempts.some(matches) ? current
           : replaceSession(current, { ...live, draft: [], retrying: true, updatedAt: Date.now() }))
@@ -313,7 +307,8 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       onNext={() => {
         updateRound((current, live) => {
           if (live.position + 1 < live.order.length) return replaceSession(current, animateMove(live, live.position + 1))
-          if (live.mode === 'memorize') return replaceSession(current, { ...live, finished: true, updatedAt: Date.now() })
+          if (practiceView(live) === 'memorize') return live.mode === 'memorize'
+            ? replaceSession(current, { ...live, finished: true, updatedAt: Date.now() }) : current
           if (live.retrying || !current.attempts.some(matches)) return current
           const answered = new Set(sessionResults(live, current.attempts).map(attempt => attempt.questionId))
           const skipped = live.order.findIndex(questionId => !answered.has(questionId))

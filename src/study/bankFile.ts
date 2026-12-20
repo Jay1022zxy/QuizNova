@@ -47,13 +47,14 @@ export function serializeBank(bank: Bank, study?: StudyRecords) {
   return JSON.stringify(bankFile(bank, study), null, 2)
 }
 
-export function serializeBackup(study: StudyData) {
+export function serializeBackup(study: StudyData, includeRecords = true) {
+  const records: StudyRecords = includeRecords ? study : { sessions: [], attempts: [], favorites: [], notes: {} }
   return JSON.stringify({
     format: 'tijing-backup', version: 1,
-    banks: study.banks.map(bank => ({ source: bank.source, file: bankFile(bank, study) })),
-    sessions: study.sessions.filter(session => session.bankId === null).map(({ bankId: _, ...session }) => session),
-    aiExplanations: study.aiExplanations,
-    apiUsage: study.apiUsage,
+    banks: study.banks.map(bank => ({ source: bank.source, file: bankFile(bank, records) })),
+    sessions: records.sessions.filter(session => session.bankId === null).map(({ bankId: _, ...session }) => session),
+    aiExplanations: includeRecords ? study.aiExplanations : {},
+    apiUsage: includeRecords ? study.apiUsage : [],
   }, null, 2)
 }
 
@@ -108,7 +109,7 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
   })
   const sessions = value.sessions.map((session: unknown) => {
     if (!isRecord(session)) throw new Error(invalid)
-    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, chapter, unansweredOnly, exam, answersHidden } = session
+    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, chapter, unansweredOnly, exam, answersHidden, view } = session
     if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw' && mode !== 'wrong' &&
         mode !== 'favorite' && mode !== 'unsure' && mode !== 'exam' && mode !== 'memorize') ||
         !strings(order) || new Set(order).size !== order.length || !order.every(id => ids.has(id)) ||
@@ -118,7 +119,8 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
         (kind !== undefined && kind !== 'single' && kind !== 'multiple' && kind !== 'boolean' && kind !== 'text') ||
         (parked !== undefined && !isRecord(parked)) || (chapter !== undefined && typeof chapter !== 'string') ||
         (unansweredOnly !== undefined && typeof unansweredOnly !== 'boolean') ||
-        (answersHidden !== undefined && typeof answersHidden !== 'boolean')) {
+        (answersHidden !== undefined && typeof answersHidden !== 'boolean') ||
+        (view !== undefined && view !== 'answer' && view !== 'memorize')) {
       throw new Error(invalid)
     }
     const pending = parked && Object.fromEntries(Object.entries(parked).map(([questionId, answer]) => {
@@ -137,7 +139,7 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
     }
     return { id, mode, order, position, draft, finished, updatedAt, ...(retrying && { retrying }),
       ...(kind && { kind }), ...(chapter && { chapter }), ...(unansweredOnly && { unansweredOnly }),
-      ...(answersHidden && { answersHidden }),
+      ...(answersHidden && { answersHidden }), ...(view && { view }),
       ...(pending && { parked: pending }), ...(timing && { exam: timing }) } satisfies Omit<Session, 'bankId'>
   })
   const attempts = value.attempts.map((attempt: unknown) => {

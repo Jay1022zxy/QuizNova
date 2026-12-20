@@ -1,5 +1,6 @@
 export type QuestionKind = 'single' | 'multiple' | 'boolean' | 'text'
 export type PracticeMode = 'ordered' | 'shuffle' | 'draw' | 'wrong' | 'favorite' | 'unsure' | 'exam' | 'memorize'
+export type PracticeView = 'answer' | 'memorize'
 export type Outcome = 'correct' | 'wrong' | 'ungraded'
 
 export interface Choice {
@@ -45,7 +46,12 @@ export interface Session extends PracticeScope {
   retrying?: boolean
   parked?: Record<string, PendingAnswer>
   answersHidden?: boolean
+  view?: PracticeView
   exam?: { endsAt: number; responses: Record<string, string[]> }
+}
+
+export function practiceView(session: Session): PracticeView {
+  return session.view ?? (session.mode === 'memorize' ? 'memorize' : 'answer')
 }
 
 export interface PendingAnswer {
@@ -261,9 +267,18 @@ export function editBankQuestion(data: StudyData, bankId: string, edited: Questi
 export function deleteBankQuestions(data: StudyData, bankId: string, ids: ReadonlySet<string>): StudyData {
   const bank = data.banks.find(item => item.id === bankId)
   if (!bank) return data
-  const removed = new Set(bank.questions.filter(question => ids.has(question.id)).map(question => question.id))
-  if (!removed.size || removed.size === bank.questions.length) return data
-  const keep = (id: string) => !removed.has(id)
+  const questions = bank.questions.filter(question => !ids.has(question.id))
+  if (!questions.length || questions.length === bank.questions.length) return data
+  return keepQuestionsInBanks(data, data.banks.map(item => item === bank ? { ...item, questions } : item))
+}
+
+export function selectStudyBanks(data: StudyData, bankIds: ReadonlySet<string>): StudyData {
+  return keepQuestionsInBanks(data, data.banks.filter(bank => bankIds.has(bank.id)))
+}
+
+function keepQuestionsInBanks(data: StudyData, banks: Bank[]): StudyData {
+  const questionIds = new Set(banks.flatMap(bank => bank.questions.map(question => question.id)))
+  const keep = (id: string) => questionIds.has(id)
   const filterRecords = <T>(records: Record<string, T>) => Object.fromEntries(Object.entries(records).filter(([id]) => keep(id)))
   const sessions = data.sessions.flatMap(session => {
     const order = session.order.filter(keep)
@@ -281,8 +296,7 @@ export function deleteBankQuestions(data: StudyData, bankId: string, ids: Readon
     }]
   })
   return {
-    ...data, sessions,
-    banks: data.banks.map(item => item === bank ? { ...item, questions: item.questions.filter(question => keep(question.id)) } : item),
+    ...data, banks, sessions,
     attempts: data.attempts.filter(attempt => keep(attempt.questionId)),
     favorites: data.favorites.filter(keep), unsure: data.unsure.filter(keep),
     notes: filterRecords(data.notes), aiExplanations: filterRecords(data.aiExplanations),

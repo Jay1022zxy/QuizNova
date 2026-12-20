@@ -3,7 +3,7 @@ import {
   CircleX, ClipboardList, Flag, Grid3X3, Languages, Lightbulb, PencilLine, RotateCcw, Star,
 } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react'
-import { grade, kinds, modes, summarize, type AiExplanation, type Attempt, type Question, type Session } from '../study/model'
+import { grade, kinds, modes, practiceView, summarize, type AiExplanation, type Attempt, type PracticeView, type Question, type Session } from '../study/model'
 import { QuestionEditDialog } from './QuestionEditor'
 import { QuestionAttemptStats, QuestionOverview, type BankOverviewStats } from './ui'
 import { useQuestionSwipe } from './useQuestionSwipe'
@@ -80,6 +80,7 @@ interface PracticeProps {
   onSelfMark: (correct: boolean) => void
   onNote: (value: string) => void
   onToggleAnswer: () => void
+  onViewChange: (view: PracticeView) => void
   onSettings: () => void
   onExplain: () => Promise<AiExplanation>
   onJump: (position: number) => void
@@ -90,7 +91,7 @@ interface PracticeProps {
 export function PracticeScreen({
   session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, overviewStats,
   direction, questionHistory, onClose, onStats,
-  onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onSettings, onExplain, onJump, onNext, onRedo,
+  onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onViewChange, onSettings, onExplain, onJump, onNext, onRedo,
 }: PracticeProps) {
   const [editing, setEditing] = useState(false)
   const [overview, setOverview] = useState(false)
@@ -102,10 +103,10 @@ export function PracticeScreen({
   const swipe = useQuestionSwipe(session.position, session.order.length, position => { setAdvancing(false); onJump(position) })
   const aiPanel = useRef<HTMLElement>(null)
   const explanationPanel = useRef<HTMLElement>(null)
-  const attempt = attempts.find(item => item.questionId === question.id)
+  const memorizing = practiceView(session) === 'memorize'
+  const attempt = memorizing ? undefined : attempts.find(item => item.questionId === question.id)
   const feedback = useRef<HTMLDivElement>(null)
   const answered = Boolean(attempt)
-  const memorizing = session.mode === 'memorize'
   const reveal = memorizing && !session.answersHidden
   const showSolution = answered || reveal
   const advance = useEffectEvent(() => { setAdvancing(false); onNext() })
@@ -156,6 +157,13 @@ export function PracticeScreen({
     if (autoNext && !showAi && grade(question, response) === 'correct') setAdvancing(true)
   }
 
+  function changeView(view: PracticeView) {
+    if (view === practiceView(session)) return
+    setAdvancing(false)
+    setShowAi(false)
+    onViewChange(view)
+  }
+
   async function openAi() {
     setAdvancing(false)
     setShowAi(true)
@@ -171,21 +179,27 @@ export function PracticeScreen({
     }
   }
 
-  const selection = attempt?.response ?? session.draft
+  const selection = memorizing ? [] : attempt?.response ?? session.draft
   const isText = question.kind === 'text'
   const answerText = isText ? question.answer[0] : question.kind === 'boolean'
     ? question.choices.find(option => option.key === question.answer[0])?.text
     : question.answer.join('、')
   const last = session.position + 1 === session.order.length
+  const finishMemo = memorizing && session.mode === 'memorize'
   const progress = memorizing ? session.position + 1 : attempts.length
 
   return (
     <div className="narrow-page practice-page">
       <div className="practice-top">
         <button className="icon-button" onClick={onClose} aria-label="暂停练习并返回"><ArrowLeft size={22} /></button>
-        <div><strong>{title}</strong><small>{[memorizing || !session.kind ? modes[session.mode] : kinds[session.kind] + '专项', question.chapter].filter(Boolean).join(' · ')}</small></div>
+        <div><strong>{title}</strong><small>{[memorizing ? modes.memorize : session.kind ? kinds[session.kind] + '专项'
+          : session.mode === 'memorize' ? modes.ordered : modes[session.mode], question.chapter].filter(Boolean).join(' · ')}</small></div>
         <button className={'icon-button star-button' + (favorite ? ' checked' : '')} onClick={onFavorite}
           aria-pressed={favorite} aria-label={favorite ? '取消收藏' : '收藏本题'}><Star size={22} fill={favorite ? 'currentColor' : 'none'} /></button>
+      </div>
+      <div className="practice-view-switch" role="group" aria-label="答题或背题">
+        <button aria-pressed={!memorizing} onClick={() => changeView('answer')}>答题</button>
+        <button aria-pressed={memorizing} onClick={() => changeView('memorize')}>背题</button>
       </div>
       <div className="practice-progress">
         <div className="progress-track" role="progressbar" aria-label={memorizing ? '背题进度' : '练习进度'} aria-valuenow={progress} aria-valuemax={session.order.length} aria-valuemin={0}>
@@ -287,9 +301,9 @@ export function PracticeScreen({
           ? <button className="button secondary" onClick={() => { setAdvancing(false); onRedo() }}><RotateCcw size={17} />本题重做</button>
           : (question.kind === 'multiple' || isText) && <button className="button primary"
             disabled={!session.draft.some(value => value.trim())} onClick={() => submit(session.draft)}>提交答案</button>}
-        <button className={'button ' + (answered || memorizing ? 'primary' : 'secondary')} disabled={last && !answered && !memorizing}
+        <button className={'button ' + (answered || memorizing ? 'primary' : 'secondary')} disabled={last && !answered && !finishMemo}
           onClick={() => { setAdvancing(false); onNext() }}>
-          {last && memorizing ? '完成背题' : last && answered ? result.total < session.order.length ? '继续未答题' : '完成练习' : '下一题'}<ArrowRight size={18} />
+          {last && finishMemo ? '完成背题' : last && answered ? result.total < session.order.length ? '继续未答题' : '完成练习' : '下一题'}<ArrowRight size={18} />
         </button>
       </div>
       {overview && <QuestionOverview order={session.order} position={session.position} attempts={memorizing ? undefined : attempts} memorizing={memorizing}

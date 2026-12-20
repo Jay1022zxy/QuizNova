@@ -1,6 +1,6 @@
 import {
   ArrowDownToLine, ArrowLeft, BookCopy, BookOpen, ChartNoAxesColumnIncreasing,
-  Check, ChevronRight, CircleCheck, CircleHelp, CircleX, FileText, Flag, Star, X,
+  Check, ChevronRight, CircleCheck, CircleHelp, CircleX, FileText, Flag, Square, SquareCheck, Star, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { recentDays, summarize, type Attempt, type Bank } from '../study/model'
@@ -29,14 +29,18 @@ export function BankIcon({ source }: { source: Bank['source'] }) {
   </span>
 }
 
-export function BankRow({ bank, onOpen, onHold }: { bank: Bank; onOpen: () => void; onHold?: () => void }) {
+export function BankRow({ bank, selected, onOpen, onHold }: {
+  bank: Bank; selected?: boolean; onOpen: () => void; onHold?: () => void
+}) {
   const type = { sample: '示例题库', pdf: 'PDF', docx: 'Word', tijing: '题境题库' }[bank.source]
   const hold = useLongPress(() => onHold?.())
   return (
-    <button className={'bank-row' + (onHold ? ' long-press-row' : '')} onClick={onOpen} {...hold(bank.id, Boolean(onHold))}>
+    <button className={'bank-row' + (onHold ? ' long-press-row' : '') + (selected ? ' batch-selected' : '')}
+      aria-pressed={selected} onClick={onOpen} {...hold(bank.id, Boolean(onHold))}>
       <BankIcon source={bank.source} />
       <span className="row-copy"><strong>{bank.name}</strong><small>{type} · {bank.questions.length} 道题</small></span>
-      <ChevronRight size={17} className="row-arrow" />
+      {selected === undefined ? <ChevronRight size={17} className="row-arrow" />
+        : selected ? <SquareCheck size={19} className="bank-selection-icon" /> : <Square size={19} className="bank-selection-icon" />}
     </button>
   )
 }

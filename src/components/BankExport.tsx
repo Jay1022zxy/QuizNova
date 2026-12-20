@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Share2, Upload } from 'lucide-react'
 import { useState } from 'react'
-import type { Bank, StudyData } from '../study/model'
+import { selectStudyBanks, type Bank, type StudyData } from '../study/model'
 import { serializeBackup, serializeBank } from '../study/bankFile'
 import { Dialog } from './ui'
 
@@ -11,28 +11,32 @@ const nativeFiles = registerPlugin<{
   share(payload: Payload): Promise<void>
 }>('BankFiles')
 
-export function BankExport({ bank, study, onClose }: { bank?: Bank; study: StudyData; onClose: () => void }) {
+export function BankExport({ bank, selected, study, onClose }: {
+  bank?: Bank; selected?: ReadonlySet<string>; study: StudyData; onClose: () => void
+}) {
   const [includeRecords, setIncludeRecords] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const android = Capacitor.getPlatform() === 'android'
   const suffix = includeRecords ? '-题境练习备份.json' : '-题境题库.json'
   const name = bank ? bank.name.replace(/[<>:"/\\|?*]/g, '_').slice(0, 58) + suffix
-    : `题境-全量备份-${new Date().toISOString().slice(0, 10)}.json`
+    : `题境-${selected ? '所选题库' : '全量备份'}-${new Date().toISOString().slice(0, 10)}.json`
+  const title = bank ? '导出题库' : selected ? `导出 ${selected.size} 个题库` : '备份全部题库'
   const canShare = android || Boolean(navigator.canShare?.({ files: [new File([], name, { type: 'application/json' })] }))
 
   async function exportFile(share: boolean) {
     setError('')
     setBusy(true)
     try {
-      const data = bank ? serializeBank(bank, includeRecords ? study : undefined) : serializeBackup(study)
+      const data = bank ? serializeBank(bank, includeRecords ? study : undefined)
+        : selected ? serializeBackup({ ...selectStudyBanks(study, selected), apiUsage: [] }, includeRecords) : serializeBackup(study)
       if (android) {
         if (share) await nativeFiles.share({ name, data })
         else if (!(await nativeFiles.save({ name, data })).saved) return
       } else {
         const file = new File([data], name, { type: 'application/json' })
         if (share) {
-          await navigator.share({ files: [file], title: bank?.name ?? '题境全量备份' })
+          await navigator.share({ files: [file], title: bank?.name ?? title })
         } else {
           const url = URL.createObjectURL(file)
           const link = document.createElement('a')
@@ -50,8 +54,8 @@ export function BankExport({ bank, study, onClose }: { bank?: Bank; study: Study
     }
   }
 
-  return <Dialog title={bank ? '导出题库' : '备份全部题库'} onClose={onClose}>
-    {bank ? <fieldset className="radio-options" aria-label="导出内容" disabled={busy}>
+  return <Dialog title={title} onClose={onClose}>
+    {bank || selected ? <fieldset className="radio-options" aria-label="导出内容" disabled={busy}>
       <label className="radio-option">
         <input type="radio" name="export-content" checked={!includeRecords} onChange={() => setIncludeRecords(false)} />
         <span><strong>空白题库</strong><small>保留题目、答案和题库解析，导入后从头练习。</small></span>

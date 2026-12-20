@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deserializeBank, readTijingFile, restoreBackup, restoreBankRecords, serializeBackup, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
-import { createExam, deleteBankQuestions, finishExam, getWrongIds, moveSession, saveBankExplanations, selectQuestions, sessionResults } from '../src/study/model.ts'
+import { createExam, deleteBankQuestions, finishExam, getWrongIds, moveSession, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults } from '../src/study/model.ts'
 import type { Bank, StudyData } from '../src/study/model'
 
 const bank: Bank = {
@@ -186,8 +186,55 @@ test('带记录的题库保留独立背题断点和隐藏答案偏好', () => {
   assert.ok(file.records)
   const restored = restoreBankRecords(file.records, 'copy', new Map([['q1', 'new1'], ['q2', 'new2'], ['q3', 'new3']]), () => 'saved-round')
   assert.equal(restored.sessions[0].mode, 'memorize')
+  assert.equal(practiceView(restored.sessions[0]), 'memorize')
   assert.equal(restored.sessions[0].answersHidden, true)
   assert.equal(restored.sessions[0].order[restored.sessions[0].position], 'new1')
+})
+
+test('切到背题的普通练习能连同答题草稿一起恢复', () => {
+  const session = { ...study.sessions[0], view: 'memorize' as const, answersHidden: true }
+  const backup = deserializeBank(serializeBank(bank, { ...study, sessions: [session] }))
+  assert.ok(backup.records)
+  const restored = restoreBankRecords(backup.records, 'copy', new Map([['q1', 'new1'], ['q2', 'new2'], ['q3', 'new3']]), () => 'copy-round')
+  const resumed = restored.sessions[0]
+  assert.equal(resumed.mode, 'shuffle')
+  assert.equal(practiceView(resumed), 'memorize')
+  assert.equal(resumed.order[resumed.position], 'new1')
+  assert.equal(resumed.answersHidden, true)
+  assert.deepEqual(resumed.draft, ['草稿'])
+})
+
+test('批量导出只包含所选题库，删除其他题库时保留混合练习断点', () => {
+  const other: Bank = { ...bank, id: 'another-bank', name: '其他题库', questions: [{ ...bank.questions[0], id: 'other' }] }
+  const third: Bank = { ...bank, id: 'third-bank', name: '第三个题库', questions: [{ ...bank.questions[0], id: 'third' }] }
+  const data: StudyData = {
+    ...study, banks: [bank, other, third], unsure: ['other', 'third'], aiExplanations: {},
+    apiUsage: [{ id: 'saved-request', kind: 'import', cost: 0.00234 }],
+    sessions: [...study.sessions, { ...study.sessions[0], id: 'mixed', bankId: null, mode: 'wrong',
+      order: ['q1', 'other', 'third'], position: 1, parked: { third: { draft: ['第三题草稿'] } } }],
+  }
+  const selected = selectStudyBanks(data, new Set([bank.id, third.id]))
+  assert.deepEqual(selected.banks.map(item => item.id), [bank.id, third.id])
+  assert.deepEqual(selected.sessions.map(item => item.id), ['round', 'mixed'])
+  assert.deepEqual(selected.sessions[1].order, ['q1', 'third'])
+  assert.equal(selected.sessions[1].position, 1)
+  assert.deepEqual(selected.sessions[1].draft, ['第三题草稿'])
+  assert.deepEqual(selected.unsure, ['third'])
+  assert.deepEqual(selected.apiUsage, data.apiUsage)
+
+  const exportData = { ...selected, apiUsage: [] }
+  const withRecords = readTijingFile(serializeBackup(exportData, true))
+  const blank = readTijingFile(serializeBackup(exportData, false))
+  assert.equal(withRecords.type, 'backup')
+  assert.equal(blank.type, 'backup')
+  assert.deepEqual(withRecords.banks.map(item => item.name), [bank.name, third.name])
+  assert.deepEqual(withRecords.banks[0].records.attempts.map(item => item.questionId), ['q3', 'q2'])
+  assert.deepEqual(withRecords.banks[0].records.notes, { q1: '个人笔记', q2: '补写解析' })
+  assert.deepEqual(withRecords.apiUsage, [])
+  assert.deepEqual(blank.banks.map(item => item.questions), withRecords.banks.map(item => item.questions))
+  assert.deepEqual(blank.banks[0].records.attempts, [])
+  assert.deepEqual(blank.banks[0].records.notes, {})
+  assert.deepEqual(blank.sessions, [])
 })
 
 test('批量删除题目后，续做移到保留的题目并恢复该题草稿', () => {

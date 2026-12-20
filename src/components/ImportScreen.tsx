@@ -168,7 +168,7 @@ export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange,
           <pre>{formatPrompt}</pre>
         </details>
       </> : document.type === 'backup' ? <section className="panel import-details">
-        <div className="panel-heading"><h2>恢复全量备份</h2><button className="text-button" onClick={() => picker.current?.click()}>更换文件</button></div>
+        <div className="panel-heading"><h2>导入题库备份</h2><button className="text-button" onClick={() => picker.current?.click()}>更换文件</button></div>
         <p>{document.banks.length} 个题库 · {document.banks.reduce((count, bank) => count + bank.questions.length, 0)} 道题</p>
         <p className="muted">恢复题库、练习记录、笔记和收藏。文件中的题库会添加到此设备。</p>
         <button className="button primary" disabled={Boolean(progress)} onClick={() => onRestore(restoreBackup(document, makeId))}><Check size={18} />恢复全部题库</button>

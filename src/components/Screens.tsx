@@ -1,10 +1,10 @@
 import {
-  ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Download, ListOrdered, PencilLine,
+  ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Download, ListOrdered, PencilLine,
   Play, Search, Shuffle, Target, Timer, Trash2, Upload,
 } from 'lucide-react'
 import { useState } from 'react'
 import {
-  kinds, modes, objectiveKinds, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
+  kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
   type ExamQuota, type PracticeMode, type PracticeScope,
   type Question, type QuestionKind, type Session, type StudyData,
 } from '../study/model'
@@ -19,6 +19,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
 }) {
   const bank = active ? data.banks.find(item => item.id === active.bankId) : data.banks[0]
   const answered = active ? active.exam ? Object.keys(active.exam.responses).length : sessionResults(active, data.attempts).length : 0
+  const memorizing = active && practiceView(active) === 'memorize'
   const costs = summarizeApiCosts(data.apiUsage.map(entry => entry.cost))
   const imports = summarizeApiCosts(data.apiUsage.filter(entry => entry.kind === 'import').map(entry => entry.cost))
   const explanations = summarizeApiCosts(data.apiUsage.filter(entry => entry.kind === 'explanation').map(entry => entry.cost))
@@ -31,9 +32,9 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
       <div className="dashboard-grid">
         <section className="hero">
           <div className="hero-content">
-            <div className="hero-label"><BookOpen size={16} />{active?.exam ? '继续模拟考试' : active?.mode === 'memorize' ? '继续背题' : active ? '继续练习' : '开始练习'}</div>
+            <div className="hero-label"><BookOpen size={16} />{active?.exam ? '继续模拟考试' : memorizing ? '继续背题' : active ? '继续练习' : '开始练习'}</div>
             <h2>{bank?.name ?? (active ? modes[active.mode] : '导入你的第一份题库')}</h2>
-            <p>{active ? active.mode === 'memorize' ? `第 ${active.position + 1} / ${active.order.length} 题` : '已答 ' + answered + ' / ' + active.order.length + ' 题'
+            <p>{active ? memorizing ? `第 ${active.position + 1} / ${active.order.length} 题` : '已答 ' + answered + ' / ' + active.order.length + ' 题'
               : bank ? '顺序练习 · ' + bank.questions.length + ' 道题' : '添加 PDF 或 Word 文件'}</p>
             <button className="button hero-button" onClick={() => {
               if (active) go('practice/' + active.id)
@@ -41,7 +42,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
               else go('import')
             }}>
               {bank || active ? <Play size={17} fill="currentColor" /> : <Download size={17} />}
-              {active ? active.mode === 'memorize' ? '继续背题' : '继续答题' : bank ? '开始答题' : '导入题库'}<ArrowRight size={17} />
+              {active ? memorizing ? '继续背题' : '继续答题' : bank ? '开始答题' : '导入题库'}<ArrowRight size={17} />
             </button>
           </div>
           <BookOpen className="hero-mark" size={118} strokeWidth={1} aria-hidden="true" />
@@ -74,24 +75,56 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
   )
 }
 
-export function Library({ study, go }: { study: StudyData; go: (path: string) => void }) {
+export function Library({ study, go, onDelete }: {
+  study: StudyData; go: (path: string) => void; onDelete: (ids: ReadonlySet<string>) => void
+}) {
   const { banks } = study
-  const [exporting, setExporting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>()
+  const [exporting, setExporting] = useState<'all' | 'selected'>()
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  function selectBank(id: string) {
+    setSelected(current => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
   return (
     <>
       <div className="page-heading"><div><h1>我的题库</h1><p>{banks.length} 个题库 · {banks.reduce((count, bank) => count + bank.questions.length, 0)} 道题</p></div>
         <div className="bank-tools">
-          {banks.length > 0 && <button className="button secondary" onClick={() => setExporting(true)}><Upload size={17} />全量备份</button>}
+          {selected ? <button className="button secondary" onClick={() => setSelected(undefined)}>退出选择</button>
+            : banks.length > 0 && <button className="button secondary" onClick={() => setExporting('all')}><Upload size={17} />全量备份</button>}
           <button className="button primary page-import" onClick={() => go('import')}><Download size={18} />导入题库</button>
         </div>
       </div>
       {banks.length
-        ? <section className="panel library-panel">{banks.map(bank => <BankRow key={bank.id} bank={bank}
-          onOpen={() => go('bank/' + bank.id)} onHold={() => go('bank/' + bank.id + '/batch')} />)}</section>
+        ? <section className="panel library-panel">
+          {!selected && <div className="library-management"><button className="text-button" onClick={() => setSelected(new Set())}>批量管理</button></div>}
+          {banks.map(bank => <BankRow key={bank.id} bank={bank} selected={selected?.has(bank.id)}
+            onOpen={() => selected ? selectBank(bank.id) : go('bank/' + bank.id)}
+            onHold={selected ? undefined : () => setSelected(new Set([bank.id]))} />)}
+        </section>
         : <EmptyState title="还没有题库" detail="导入带题目和答案的 PDF 或 Word 文件。" action={
           <button className="button primary" onClick={() => go('import')}><Download size={18} />导入题库</button>
         } />}
-      {exporting && <BankExport study={study} onClose={() => setExporting(false)} />}
+      {selected && <div className="panel batch-toolbar">
+        <span role="status">已选 {selected.size} 个题库</span>
+        <button className="text-button" onClick={() => setSelected(selected.size === banks.length ? new Set() : new Set(banks.map(bank => bank.id)))}>
+          {selected.size === banks.length ? '取消全选' : '全选'}</button>
+        <button className="button secondary" disabled={!selected.size} onClick={() => setExporting('selected')}>导出所选</button>
+        <button className="text-button danger" disabled={!selected.size} onClick={() => setConfirmDelete(true)}>删除所选</button>
+      </div>}
+      {exporting && <BankExport study={study} selected={exporting === 'selected' ? selected : undefined} onClose={() => setExporting(undefined)} />}
+      {confirmDelete && selected && <Dialog title={`删除 ${selected.size} 个题库？`} onClose={() => setConfirmDelete(false)}>
+        <p>选中的题库及其练习记录、收藏和笔记会从此设备移除。</p>
+        <ul className="batch-bank-names">{banks.filter(bank => selected.has(bank.id)).map(bank => <li key={bank.id}>{bank.name}</li>)}</ul>
+        <div className="actions"><button className="button secondary" onClick={() => setConfirmDelete(false)}>取消</button>
+          <button className="button destructive" onClick={() => { onDelete(selected); setConfirmDelete(false); setSelected(undefined) }}>确认删除</button></div>
+      </Dialog>}
     </>
   )
 }
@@ -100,16 +133,14 @@ const bankModes = [
   { mode: 'ordered', icon: ListOrdered, detail: '按题库原顺序作答' },
   { mode: 'shuffle', icon: Shuffle, detail: '打乱全部题目，不重复' },
   { mode: 'draw', icon: Target, detail: '随机抽取指定数量的题目' },
-  { mode: 'memorize', icon: BookOpen, detail: '直接查看答案和解析' },
 ] as const
 
-export function BankScreen({ bank, study, answered, startBatch, onBack, onStart, onDelete, onRename, onEdit, onStartExam, onOpenSession,
-  onLeaveBatch, onBatchEdit, onBatchDelete }: {
+export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, onRename, onEdit, onStartExam, onOpenSession,
+  onBatchEdit, onBatchDelete }: {
   bank: Bank; study: StudyData; answered: ReadonlySet<string>; onBack: () => void
   onStart: (mode: PracticeMode, count?: number, scope?: PracticeScope, questionId?: string) => void
   onStartExam: (scope: PracticeScope, quota: ExamQuota, minutes: number) => void; onOpenSession: (sessionId: string) => void
   onDelete: () => void; onRename: (name: string) => void; onEdit: (question: Question) => void
-  startBatch: boolean; onLeaveBatch: () => void
   onBatchEdit: (ids: ReadonlySet<string>, fields: { chapter?: string; kind?: 'single' | 'multiple' }) => void
   onBatchDelete: (ids: ReadonlySet<string>) => void
 }) {
@@ -123,7 +154,7 @@ export function BankScreen({ bank, study, answered, startBatch, onBack, onStart,
   const [examSetup, setExamSetup] = useState(false)
   const [scope, setScope] = useState<PracticeScope>({})
   const [search, setSearch] = useState('')
-  const [batch, setBatch] = useState(startBatch)
+  const [batch, setBatch] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [batchDialog, setBatchDialog] = useState<'edit' | 'delete'>()
   const [newChapter, setNewChapter] = useState('')
@@ -222,7 +253,6 @@ export function BankScreen({ bank, study, answered, startBatch, onBack, onStart,
           <button className="text-button" onClick={() => {
             setBatch(!batch)
             setSelected(new Set())
-            if (batch) onLeaveBatch()
           }}>{batch ? '退出批量编辑' : '批量编辑'}</button>
         </div>
         <label className="bank-search"><Search size={18} /><input aria-label="搜索题目" type="search" value={search}
@@ -327,6 +357,7 @@ export function CollectionScreen({ type, entries, banks, resumable, onStart }: {
   type: keyof typeof collectionInfo; entries: { bank: Bank; question: Question }[]; banks: Bank[]
   resumable: (bankId: string | null) => boolean; onStart: (bank?: Bank) => void
 }) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const info = collectionInfo[type]
   const groups = new Map<string, Question[]>()
   for (const { bank, question } of entries) {
@@ -344,15 +375,29 @@ export function CollectionScreen({ type, entries, banks, resumable, onStart }: {
       </div>
       {groupedBanks.length ? <div className="wrong-groups">{groupedBanks.map(bank => {
         const questions = groups.get(bank.id) ?? []
+        const open = expanded.has(bank.id)
+        const sectionId = `review-${type}-${bank.id}`
         return <section className="panel question-list review-list" key={bank.id}>
-          <div className="panel-heading"><div className="bank-title"><BankIcon source={bank.source} />
-            <div><h2>{bank.name}</h2><p className="muted">{questions.length} {groupLabel}</p></div>
-          </div><button className="button secondary" onClick={() => onStart(bank)}>
+          <div className="panel-heading"><h2 className="review-bank-title">
+            <button className="review-bank-toggle" aria-label={bank.name} aria-expanded={open} aria-controls={sectionId} onClick={() => {
+              setExpanded(current => {
+                const next = new Set(current)
+                if (next.has(bank.id)) next.delete(bank.id)
+                else next.add(bank.id)
+                return next
+              })
+            }}><BankIcon source={bank.source} />
+              <span className="row-copy"><strong>{bank.name}</strong><small>{questions.length} {groupLabel}</small></span>
+              <ChevronDown size={17} aria-hidden="true" />
+            </button>
+          </h2><button className="button secondary" onClick={() => onStart(bank)}>
             <Play size={16} />{resumable(bank.id) ? '继续练习' : '练习本库'}</button></div>
-          {questions.map((question, index) => <div key={question.id} className="bank-row">
-            <span className="number-tile">{index + 1}</span>
-            <span className="row-copy"><strong>{question.prompt}</strong><small>{kinds[question.kind]}</small></span>
-          </div>)}
+          <div id={sectionId} hidden={!open}>
+            {open && (questions.length ? questions.map((question, index) => <div key={question.id} className="bank-row">
+              <span className="number-tile">{index + 1}</span>
+              <span className="row-copy"><strong>{question.prompt}</strong><small>{kinds[question.kind]}</small></span>
+            </div>) : <p className="muted">{info.empty}</p>)}
+          </div>
         </section>
       })}</div> : <EmptyState title={info.empty} />}
     </>
