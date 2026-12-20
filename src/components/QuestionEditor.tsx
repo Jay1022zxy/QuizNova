@@ -27,12 +27,14 @@ export function QuestionEditDialog({ question, onSave, onClose }: {
   question: Question; onSave: (updated: Question) => void; onClose: () => void
 }) {
   const [draft, setDraft] = useState<DraftQuestion>(question)
+  const [originalExplanation] = useState(question.explanation)
   return <Dialog title="编辑题目" onClose={onClose}>
     <QuestionEditor question={draft} onChange={setDraft} />
     <div className="actions">
       <button className="button secondary" onClick={onClose}>取消</button>
       <button className="button primary" disabled={!questionValid(draft)} onClick={() => {
-        onSave({ ...cleanQuestion(draft), id: question.id })
+        const explanation = draft.explanation === originalExplanation ? question.explanation : draft.explanation
+        onSave({ ...cleanQuestion({ ...draft, explanation }), id: question.id })
         onClose()
       }}>保存题目</button>
     </div>

@@ -1,5 +1,5 @@
 export type QuestionKind = 'single' | 'multiple' | 'boolean' | 'text'
-export type PracticeMode = 'ordered' | 'shuffle' | 'draw' | 'wrong' | 'favorite' | 'unsure' | 'exam'
+export type PracticeMode = 'ordered' | 'shuffle' | 'draw' | 'wrong' | 'favorite' | 'unsure' | 'exam' | 'memorize'
 export type Outcome = 'correct' | 'wrong' | 'ungraded'
 
 export interface Choice {
@@ -44,6 +44,7 @@ export interface Session extends PracticeScope {
   updatedAt: number
   retrying?: boolean
   parked?: Record<string, PendingAnswer>
+  answersHidden?: boolean
   exam?: { endsAt: number; responses: Record<string, string[]> }
 }
 
@@ -82,7 +83,7 @@ export const kinds: Record<QuestionKind, string> = {
 
 export const modes: Record<PracticeMode, string> = {
   ordered: '顺序练习', shuffle: '随机练习', draw: '抽题练习', wrong: '错题复习', favorite: '收藏练习',
-  unsure: '待巩固练习', exam: '模拟考试',
+  unsure: '待巩固练习', exam: '模拟考试', memorize: '背题模式',
 }
 
 export const objectiveKinds = ['single', 'multiple', 'boolean'] as const
@@ -117,7 +118,7 @@ function shuffle(ids: string[]) {
 }
 
 export function createSession(ids: string[], mode: PracticeMode, bankId: string | null, count = ids.length, scope: PracticeScope = {}): Session {
-  const order = mode === 'ordered' || mode === 'exam' ? [...ids] : shuffle(ids)
+  const order = mode === 'ordered' || mode === 'exam' || mode === 'memorize' ? [...ids] : shuffle(ids)
   return {
     id: makeId(), bankId, mode, order: order.slice(0, count), position: 0,
     draft: [], finished: false, updatedAt: Date.now(), ...scope,
@@ -176,6 +177,22 @@ export function grade(question: Question, response: string[]): Outcome {
   if (question.kind === 'text' || !question.answer.length) return 'ungraded'
   return response.length === question.answer.length && response.every(key => question.answer.includes(key))
     ? 'correct' : 'wrong'
+}
+
+export function saveBankExplanations(banks: Bank[], generated: Record<string, AiExplanation>): Bank[] {
+  if (!Object.keys(generated).length) return banks
+  const updated = banks.map(bank => {
+    const questions = bank.questions.map(question => {
+      const text = generated[question.id]?.text.trim()
+      if (!text) return question
+      const original = question.explanation.trimEnd()
+      const block = `AI 解析\n${text}`
+      if (original === text || original.endsWith(`\n\n${block}`)) return question
+      return { ...question, explanation: original ? `${original}\n\n${block}` : text }
+    })
+    return questions.some((question, index) => question !== bank.questions[index]) ? { ...bank, questions } : bank
+  })
+  return updated.some((bank, index) => bank !== banks[index]) ? updated : banks
 }
 
 export function editBankQuestion(data: StudyData, bankId: string, edited: Question): StudyData {

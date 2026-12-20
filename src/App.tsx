@@ -9,7 +9,7 @@ import { Brand, EmptyState, InstallButton } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
   createExam, createSession, editBankQuestion, finishExam, getWrongIds, grade, modes, moveSession, replaceSession,
-  sameScope, selectQuestions, sessionResults, type AiExplanation, type Bank, type ExamQuota, type PracticeMode,
+  sameScope, saveBankExplanations, selectQuestions, sessionResults, type AiExplanation, type Bank, type ExamQuota, type PracticeMode,
   type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
 import { useStudy } from './study/store'
@@ -106,12 +106,13 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   else if (page === 'settings') content = <SettingsScreen preferences={preferences} onChange={changePreferences} />
   else if (page === 'import') content = <ImportScreen apiKey={preferences.apiKey} onKeyChange={apiKey => changePreferences({ apiKey })} onBack={() => go('library')}
     onRestore={backup => {
+      const restoredBanks = saveBankExplanations(backup.banks, backup.aiExplanations)
       update(current => {
         const pristine = current.banks.length === 1 && JSON.stringify(current.banks[0]) === JSON.stringify(sampleBank) &&
           !current.sessions.length && !current.attempts.length && !current.favorites.length && !current.unsure.length &&
           !Object.keys(current.notes).length && !Object.keys(current.aiExplanations).length
         return {
-          banks: pristine ? backup.banks : [...backup.banks, ...current.banks], sessions: [...current.sessions, ...backup.sessions],
+          banks: pristine ? restoredBanks : [...restoredBanks, ...current.banks], sessions: [...current.sessions, ...backup.sessions],
           attempts: [...current.attempts, ...backup.attempts], favorites: [...current.favorites, ...backup.favorites],
           unsure: [...current.unsure, ...backup.unsure], notes: { ...current.notes, ...backup.notes },
           aiExplanations: { ...current.aiExplanations, ...backup.aiExplanations },
@@ -209,8 +210,14 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         if (pending) return pending
         const response = attempts.find(attempt => attempt.questionId === question.id)?.response
         const request = explainWithDeepSeek(question, preferences.apiKey, response).then(explanation => {
-          update(current => current.banks.some(bank => bank.id === selected.bank.id && bank.questions.includes(question))
-            ? { ...current, aiExplanations: { ...current.aiExplanations, [question.id]: explanation } } : current)
+          update(current => {
+            if (!current.banks.some(bank => bank.id === selected.bank.id && bank.questions.includes(question))) {
+              throw new Error('题目已更新，请重新生成 AI 解析。')
+            }
+            const generated = { [question.id]: explanation }
+            return { ...current, banks: saveBankExplanations(current.banks, generated),
+              aiExplanations: { ...current.aiExplanations, ...generated } }
+          })
           return explanation
         }).finally(() => requests.current.delete(question))
         requests.current.set(question, request)
@@ -246,6 +253,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         else delete notes[question.id]
         return { ...current, notes }
       })}
+      onToggleAnswer={() => updateRound((current, live) => replaceSession(current, { ...live, answersHidden: !live.answersHidden }))}
       onRedo={() => {
         updateRound((current, live) => live.retrying || !current.attempts.some(matches) ? current
           : replaceSession(current, { ...live, draft: [], retrying: true, updatedAt: Date.now() }))
@@ -258,6 +266,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       onNext={() => {
         updateRound((current, live) => {
           if (live.position + 1 < live.order.length) return replaceSession(current, moveSession(live, live.position + 1))
+          if (live.mode === 'memorize') return replaceSession(current, { ...live, finished: true, updatedAt: Date.now() })
           if (live.retrying || !current.attempts.some(matches)) return current
           const answered = new Set(sessionResults(live, current.attempts).map(attempt => attempt.questionId))
           const skipped = live.order.findIndex(questionId => !answered.has(questionId))

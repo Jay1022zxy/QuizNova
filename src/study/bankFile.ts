@@ -103,16 +103,17 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
   })
   const sessions = value.sessions.map((session: unknown) => {
     if (!isRecord(session)) throw new Error(invalid)
-    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, chapter, unansweredOnly, exam } = session
+    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, chapter, unansweredOnly, exam, answersHidden } = session
     if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw' && mode !== 'wrong' &&
-        mode !== 'favorite' && mode !== 'unsure' && mode !== 'exam') ||
+        mode !== 'favorite' && mode !== 'unsure' && mode !== 'exam' && mode !== 'memorize') ||
         !strings(order) || new Set(order).size !== order.length || !order.every(id => ids.has(id)) ||
         typeof position !== 'number' || !Number.isInteger(position) || position < 0 || position >= order.length ||
         !strings(draft) || typeof finished !== 'boolean' || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) ||
         (retrying !== undefined && typeof retrying !== 'boolean') ||
         (kind !== undefined && kind !== 'single' && kind !== 'multiple' && kind !== 'boolean' && kind !== 'text') ||
         (parked !== undefined && !isRecord(parked)) || (chapter !== undefined && typeof chapter !== 'string') ||
-        (unansweredOnly !== undefined && typeof unansweredOnly !== 'boolean')) {
+        (unansweredOnly !== undefined && typeof unansweredOnly !== 'boolean') ||
+        (answersHidden !== undefined && typeof answersHidden !== 'boolean')) {
       throw new Error(invalid)
     }
     const pending = parked && Object.fromEntries(Object.entries(parked).map(([questionId, answer]) => {
@@ -131,6 +132,7 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
     }
     return { id, mode, order, position, draft, finished, updatedAt, ...(retrying && { retrying }),
       ...(kind && { kind }), ...(chapter && { chapter }), ...(unansweredOnly && { unansweredOnly }),
+      ...(answersHidden && { answersHidden }),
       ...(pending && { parked: pending }), ...(timing && { exam: timing }) } satisfies Omit<Session, 'bankId'>
   })
   const attempts = value.attempts.map((attempt: unknown) => {

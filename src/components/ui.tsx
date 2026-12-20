@@ -117,8 +117,9 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
   )
 }
 
-export function QuestionOverview({ order, position, attempts, answers, onClose, onJump }: {
+export function QuestionOverview({ order, position, attempts, answers, memorizing, onClose, onJump }: {
   order: string[]; position: number; attempts?: Attempt[]; answers?: ReadonlySet<string>
+  memorizing?: boolean
   onClose: () => void; onJump: (position: number) => void
 }) {
   const currentNumber = useRef<HTMLButtonElement>(null)
@@ -129,7 +130,8 @@ export function QuestionOverview({ order, position, attempts, answers, onClose, 
     <div className="overview-stats">
       {result && <><span className="overview-correct"><CircleCheck size={18} />答对 {result.correct}</span>
         <span className="overview-wrong"><CircleX size={18} />答错 {result.wrong}</span></>}
-      <span>已答 {result?.total ?? answers?.size ?? 0} / {order.length}</span>
+      {memorizing ? <span>当前第 {position + 1} / {order.length} 题</span>
+        : <span>已答 {result?.total ?? answers?.size ?? 0} / {order.length}</span>}
     </div>
     <div className="overview-numbers">
       {order.map((id, index) => {
@@ -137,7 +139,7 @@ export function QuestionOverview({ order, position, attempts, answers, onClose, 
         const current = position === index
         const status = outcome === 'correct' ? '答对' : outcome === 'wrong' ? '答错' : outcome === 'ungraded' ? '已提交' : '未答'
         return <button key={id} ref={current ? currentNumber : undefined} className={'overview-number ' + (outcome ?? '')}
-          aria-current={current ? 'step' : undefined} aria-label={`第 ${index + 1} 题，${status}${current ? '，当前' : ''}`}
+            aria-current={current ? 'step' : undefined} aria-label={`第 ${index + 1} 题${memorizing ? '' : '，' + status}${current ? '，当前' : ''}`}
           onClick={() => { onClose(); onJump(index) }}>{index + 1}</button>
       })}
     </div>

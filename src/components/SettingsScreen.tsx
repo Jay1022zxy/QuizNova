@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Preferences } from '../preferences'
 import { version } from '../../package.json'
 import { logoUrl } from './ui'
+import { usesAndroidTranslation } from '../study/translation'
 
 const githubProfile = 'https://github.com/Jay1022zxy'
 const releases = githubProfile + '/QuizNova/releases/latest'
@@ -120,6 +121,10 @@ export function SettingsScreen({ preferences, onChange }: {
           <a className="text-button" href={releases} target="_blank" rel="noreferrer">打开发布页<ChevronRight size={16} /></a>
         </div>
         {update && <p className="muted" role="status">{update}</p>}
+        {usesAndroidTranslation && <details className="muted">
+          <summary>翻译说明</summary>
+          <p>题境包含由 Google 提供的机器翻译。Google 对译文不作明示或暗示的保证，包括准确性、可靠性、适销性、特定用途适用性和不侵权。</p>
+        </details>}
       </section>
     </div>
   </>

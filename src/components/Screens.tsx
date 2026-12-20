@@ -27,9 +27,9 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
       <div className="dashboard-grid">
         <section className="hero">
           <div className="hero-content">
-            <div className="hero-label"><BookOpen size={16} />{active?.exam ? '继续模拟考试' : active ? '继续练习' : '开始练习'}</div>
+            <div className="hero-label"><BookOpen size={16} />{active?.exam ? '继续模拟考试' : active?.mode === 'memorize' ? '继续背题' : active ? '继续练习' : '开始练习'}</div>
             <h2>{bank?.name ?? (active ? modes[active.mode] : '导入你的第一份题库')}</h2>
-            <p>{active ? '已答 ' + answered + ' / ' + active.order.length + ' 题'
+            <p>{active ? active.mode === 'memorize' ? `第 ${active.position + 1} / ${active.order.length} 题` : '已答 ' + answered + ' / ' + active.order.length + ' 题'
               : bank ? '顺序练习 · ' + bank.questions.length + ' 道题' : '添加 PDF 或 Word 文件'}</p>
             <button className="button hero-button" onClick={() => {
               if (active) go('practice/' + active.id)
@@ -37,7 +37,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
               else go('import')
             }}>
               {bank || active ? <Play size={17} fill="currentColor" /> : <Upload size={17} />}
-              {active ? '继续答题' : bank ? '开始答题' : '导入题库'}<ArrowRight size={17} />
+              {active ? active.mode === 'memorize' ? '继续背题' : '继续答题' : bank ? '开始答题' : '导入题库'}<ArrowRight size={17} />
             </button>
           </div>
           <BookOpen className="hero-mark" size={118} strokeWidth={1} aria-hidden="true" />
@@ -87,6 +87,7 @@ const bankModes = [
   { mode: 'ordered', icon: ListOrdered, detail: '按题库原顺序作答' },
   { mode: 'shuffle', icon: Shuffle, detail: '打乱全部题目，不重复' },
   { mode: 'draw', icon: Target, detail: '随机抽取指定数量的题目' },
+  { mode: 'memorize', icon: BookOpen, detail: '直接查看答案和解析' },
 ] as const
 
 export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, onEdit, onStartExam, onOpenSession }: {
@@ -218,7 +219,8 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
         onStartExam(scope, quota, minutes)
         setExamSetup(false)
       }} />}
-      {editing && <QuestionEditDialog question={editing} onSave={onEdit} onClose={() => setEditing(undefined)} />}
+      {editing && <QuestionEditDialog question={bank.questions.find(question => question.id === editing.id) ?? editing}
+        onSave={onEdit} onClose={() => setEditing(undefined)} />}
       {deleting && <Dialog title="删除题库？" onClose={() => setDeleting(false)}>
         <p className="question-text">「{bank.name}」及其作答记录、收藏和笔记将从本机删除，涉及该题库的练习会结束。</p>
         <div className="actions"><button className="button secondary" onClick={() => setDeleting(false)}>取消</button>

@@ -1,6 +1,6 @@
 import { createStore, getMany, setMany } from 'idb-keyval'
 import { useEffect, useRef, useState } from 'react'
-import type { StudyData } from './model'
+import { saveBankExplanations, type StudyData } from './model'
 import { sampleBank } from './sample'
 
 const keys = ['banks', 'sessions', 'attempts', 'favorites', 'notes', 'aiExplanations', 'unsure'] as const
@@ -23,13 +23,20 @@ export function useStudy() {
     getMany([...keys], database).then(([banks, sessions, attempts, favorites, notes, aiExplanations, unsure]) => {
       if (!mounted) return
       const initial = defaultStudy()
+      const loadedBanks = banks ?? initial.banks
+      const generated = aiExplanations ?? initial.aiExplanations
+      const updatedBanks = saveBankExplanations(loadedBanks, generated)
       current.current = {
-        banks: banks ?? initial.banks, sessions: sessions ?? initial.sessions,
+        banks: updatedBanks, sessions: sessions ?? initial.sessions,
         attempts: attempts ?? initial.attempts, favorites: favorites ?? initial.favorites, notes: notes ?? initial.notes,
-        aiExplanations: aiExplanations ?? initial.aiExplanations,
+        aiExplanations: generated,
         unsure: unsure ?? initial.unsure,
       }
       setData(current.current)
+      if (updatedBanks !== loadedBanks) {
+        dirty.current.add('banks')
+        save()
+      }
     }).catch(() => { if (mounted) setLoadFailed(true) })
     return () => { mounted = false }
   }, [])
