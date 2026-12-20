@@ -11,7 +11,7 @@ final class BankFilesViewController: CAPBridgeViewController {
 final class BankFilesPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "BankFilesPlugin"
     let jsName = "BankFiles"
-    let pluginMethods = [CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise)]
 
     @objc func share(_ call: CAPPluginCall) {
         guard let name = call.getString("name"), let data = call.getString("data") else {
