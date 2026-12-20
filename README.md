@@ -107,6 +107,8 @@ keytool -genkeypair -v -keystore tijing-release.p12 -storetype PKCS12 -alias tij
 
 也可手动运行 GitHub Actions 的「题境 Android」工作流并勾选「构建供本地签名的正式版」。下载 `tijing-release-build` 后，用固定密钥在本机签署 `tijing-release-unsigned.apk`，验证签名，再将签名后的 APK 上传到 Release。
 
+构建 ARM64 版时，再勾选「正式版仅包含 ARM64」，或在本地运行 `gradlew assembleRelease -PtijingArm64=true`。ARM64 安装包适用于支持 `arm64-v8a` 的 Android 设备，并保留离线翻译。
+
 从旧的调试签名版换到正式版时，在旧版中将题库逐个导出为「题库与练习记录」备份。卸载旧版、安装正式版后，再导入备份。同一正式签名的后续版本可以直接覆盖安装。
 
 ## 参考

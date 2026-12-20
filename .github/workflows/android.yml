@@ -9,6 +9,10 @@ on:
         description: 构建供本地签名的正式版
         type: boolean
         default: false
+      arm64_only:
+        description: 正式版仅包含 ARM64
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,12 +53,14 @@ jobs:
       - name: Build unsigned release APK
         if: ${{ inputs.unsigned_release }}
         working-directory: android
+        env:
+          TIJING_ARM64: ${{ inputs.arm64_only }}
         run: |
-          bash gradlew assembleRelease
+          bash gradlew assembleRelease -PtijingArm64="$TIJING_ARM64"
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/zipalign" -c -P 16 4 "$apk"
-          "$tools/aapt" dump badging "$apk" | sed -n '/^package:/p; /^application-debuggable/p'
+          "$tools/aapt" dump badging "$apk" | sed -n '/^package:/p; /^native-code:/p; /^application-debuggable/p'
           mkdir -p ../release-build
           cp "$apk" ../release-build/tijing-release-unsigned.apk
           cp "$tools/lib/apksigner.jar" ../release-build/
