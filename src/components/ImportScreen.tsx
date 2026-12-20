@@ -3,18 +3,19 @@ import { useRef, useState } from 'react'
 import { readDocument } from '../import/document'
 import { parseWithDeepSeek } from '../import/deepseek'
 import { parseQuestions } from '../import/parse'
+import { restoreBankRecords, type StudyRecords } from '../study/bankFile'
 import { kinds, makeId, type Bank, type DraftQuestion } from '../study/model'
 import { cleanQuestion, QuestionEditor, questionValid } from './QuestionEditor'
 
 const initialLimit = 30
 
 export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
-  onBack: () => void; onImport: (bank: Bank) => void; apiKey: string; onKeyChange: (value: string) => void
+  onBack: () => void; onImport: (bank: Bank, records?: StudyRecords) => void; apiKey: string; onKeyChange: (value: string) => void
 }) {
   const picker = useRef<HTMLInputElement>(null)
   const [document, setDocument] = useState<Awaited<ReturnType<typeof readDocument>>>()
   const [name, setName] = useState('')
-  const [rows, setRows] = useState<{ id: string; question: DraftQuestion }[]>([])
+  const [rows, setRows] = useState<{ id: string; question: DraftQuestion; originalId?: string }[]>([])
   const [openRow, setOpenRow] = useState('')
   const [limit, setLimit] = useState(initialLimit)
   const [raw, setRaw] = useState('')
@@ -23,8 +24,8 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
   const [dragging, setDragging] = useState(false)
   const [method, setMethod] = useState<'local' | 'deepseek'>('local')
 
-  function preview(questions: DraftQuestion[]) {
-    setRows(questions.map(question => ({ id: makeId(), question })))
+  function preview(questions: DraftQuestion[], originalIds?: string[]) {
+    setRows(questions.map((question, index) => ({ id: makeId(), question, originalId: originalIds?.[index] })))
     setOpenRow('')
     setLimit(initialLimit)
   }
@@ -58,7 +59,7 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
       if (result.type === 'tijing') {
         setMethod('local')
         setRaw('')
-        preview(result.questions)
+        preview(result.questions, result.records?.questionIds)
       } else {
         setRaw(result.text)
         preview([])
@@ -73,6 +74,17 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
 
   const missing = rows.filter(({ question }) => !cleanQuestion(question).answer.length).length
   const invalid = rows.filter(({ question }) => !questionValid(question)).length
+  const records = document?.type === 'tijing' ? document.records : undefined
+
+  function saveBank() {
+    if (!document) return
+    const bank: Bank = {
+      id: makeId(), name: name.trim(), source: document.type,
+      questions: rows.map(({ id, question }) => ({ ...cleanQuestion(question), id })),
+    }
+    const ids = new Map(rows.flatMap(({ id, originalId }) => originalId === undefined ? [] : [[originalId, id] as const]))
+    onImport(bank, records && restoreBankRecords(records, bank.id, ids, makeId))
+  }
 
   return (
     <div className="narrow-page">
@@ -131,6 +143,7 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
           </div>
           <label className="field">题库名称<input value={name} onChange={event => setName(event.target.value)} /></label>
           <p className="muted" role="status">识别到 {rows.length} 道题{missing ? ' · ' + missing + ' 道待补答案' : ''}{invalid ? ' · ' + invalid + ' 道题干或选项待补全' : ''}</p>
+          {records && <p className="muted">保存时会新建题库，并恢复文件中的练习记录和笔记。</p>}
           {document.type !== 'tijing' && <details className="raw-editor" open={!rows.length || undefined}>
             <summary>调整提取文字</summary>
             {!rows.length && <p>给每道题加上编号，再识别一次。</p>}
@@ -162,10 +175,7 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
             setRows([{ id, question: { kind: 'text', prompt: '', choices: [], answer: [], explanation: '' } }, ...rows])
             setOpenRow(id)
           }}><Plus size={18} />补录题目</button>
-          <button className="button primary" disabled={!rows.length || !name.trim() || Boolean(invalid) || Boolean(progress)} onClick={() => onImport({
-            id: makeId(), name: name.trim(), source: document.type,
-            questions: rows.map(({ id, question }) => ({ ...cleanQuestion(question), id })),
-          })}><Check size={18} />保存题库</button>
+          <button className="button primary" disabled={!rows.length || !name.trim() || Boolean(invalid) || Boolean(progress)} onClick={saveBank}><Check size={18} />保存题库</button>
         </div>
       </>}
     </div>

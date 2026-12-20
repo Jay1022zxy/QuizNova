@@ -70,12 +70,20 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   let content
   if (page === 'library') content = <Library banks={data.banks} go={go} />
   else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} wrongCount={wrong.size} />
-  else if (page === 'import') content = <ImportScreen apiKey={apiKey} onKeyChange={setApiKey} onBack={() => go('library')} onImport={imported => {
-    update(current => ({ ...current, banks: [imported, ...current.banks] }))
+  else if (page === 'import') content = <ImportScreen apiKey={apiKey} onKeyChange={setApiKey} onBack={() => go('library')} onImport={(imported, records) => {
+    update(current => ({
+      ...current,
+      banks: [imported, ...current.banks],
+      ...(records && {
+        sessions: [...current.sessions, ...records.sessions],
+        attempts: [...current.attempts, ...records.attempts],
+        favorites: [...current.favorites, ...records.favorites],
+        notes: { ...current.notes, ...records.notes },
+      }),
+    }))
     go('bank/' + imported.id)
   }} />
-  else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} notes={data.notes} onBack={() => go('library')}
-    unfinished={data.sessions.filter(item => item.bankId === bank.id && !item.finished)}
+  else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} study={data} onBack={() => go('library')}
     onStart={(mode, count) => start(mode, bank, count)}
     onEdit={edited => update(current => ({
       ...current, banks: current.banks.map(item => item.id === bank.id

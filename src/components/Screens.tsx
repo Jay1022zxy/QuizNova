@@ -10,6 +10,7 @@ import {
 import { AccuracyCard, BankIcon, BankRow, CollectionTile, Dialog, EmptyState, WeekChart, collectionInfo } from './ui'
 import { cleanQuestion, QuestionEditor, questionValid } from './QuestionEditor'
 import { BankExport } from './BankExport'
+import type { StudyRecords } from '../study/bankFile'
 
 export function Dashboard({ data, active, wrongCount, go, onStart }: {
   data: StudyData; active?: Session; wrongCount: number; go: (path: string) => void; onStart: (bank: Bank) => void
@@ -85,8 +86,8 @@ const bankModes = [
   { mode: 'draw', icon: Target, detail: '随机抽取指定数量的题目', style: 'amber' },
 ] as const
 
-export function BankScreen({ bank, notes, unfinished, onBack, onStart, onDelete, onEdit }: {
-  bank: Bank; notes: Record<string, string>; unfinished: Session[]; onBack: () => void; onStart: (mode: PracticeMode, count?: number) => void
+export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
+  bank: Bank; study: StudyRecords; onBack: () => void; onStart: (mode: PracticeMode, count?: number) => void
   onDelete: () => void; onEdit: (question: Question) => void
 }) {
   const [draw, setDraw] = useState(false)
@@ -108,7 +109,7 @@ export function BankScreen({ bank, notes, unfinished, onBack, onStart, onDelete,
       </div>
       <div className="mode-grid">
         {bankModes.map(({ mode, icon: Icon, detail, style }) => {
-          const session = unfinished.find(item => item.mode === mode)
+          const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && !item.finished)
           return <button className="panel mode-card" key={mode} onClick={() => {
             if (mode === 'draw' && !session) setDraw(true)
             else onStart(mode)
@@ -152,7 +153,7 @@ export function BankScreen({ bank, notes, unfinished, onBack, onStart, onDelete,
         <div className="actions"><button className="button secondary" onClick={() => setDeleting(false)}>取消</button>
           <button className="button destructive" onClick={onDelete}>删除题库</button></div>
       </Dialog>}
-      {exporting && <BankExport bank={bank} notes={notes} onClose={() => setExporting(false)} />}
+      {exporting && <BankExport bank={bank} study={study} onClose={() => setExporting(false)} />}
     </>
   )
 }

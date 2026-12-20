@@ -249,6 +249,13 @@ button.bank-row:hover { background: #f8f7ff; }
 .preview-edit { padding: 14px; border-top: 1px solid var(--line); }
 .preview-edit .danger { margin-top: 8px; }
 .import-actions { margin-top: 17px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.export-options { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.export-option { display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.export-option:has(input:checked) { background: #f5f3ff; border-color: #b6a9ed; }
+.export-option input { flex: 0 0 16px; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--accent); }
+.export-option span { display: grid; gap: 4px; }
+.export-option strong { font-size: 14px; }
+.export-option small { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .notice { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); color: #4938b7; margin-top: 0; margin-bottom: 14px; font-size: 13px; }
 .notice.error { background: #fff0f3; color: #98243b; }
 .spinner { animation: rotate 1s linear infinite; }
