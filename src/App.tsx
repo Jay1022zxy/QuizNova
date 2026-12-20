@@ -5,8 +5,8 @@ import { PracticeScreen } from './components/PracticeScreen'
 import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from './components/Screens'
 import { Brand, EmptyState, InstallButton } from './components/ui'
 import {
-  createSession, getWrongIds, grade, modes, replaceSession,
-  type Bank, type PracticeMode, type StudyData,
+  createSession, editBankQuestion, getWrongIds, grade, modes, replaceSession, sessionResults,
+  type Bank, type PracticeMode, type Session, type StudyData,
 } from './study/model'
 import { useStudy } from './study/store'
 
@@ -85,10 +85,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   }} />
   else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} study={data} onBack={() => go('library')}
     onStart={(mode, count) => start(mode, bank, count)}
-    onEdit={edited => update(current => ({
-      ...current, banks: current.banks.map(item => item.id === bank.id
-        ? { ...item, questions: item.questions.map(question => question.id === edited.id ? edited : question) } : item),
-    }))}
+    onEdit={edited => update(current => editBankQuestion(current, bank.id, edited))}
     onDelete={() => {
       const ids = new Set(bank.questions.map(question => question.id))
       update(current => ({
@@ -111,21 +108,30 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       resumable={data.sessions.some(item => item.mode === page && !item.finished)} />
   } else if (page === 'practice' && session && selected) {
     const { question } = selected
-    const attempts = data.attempts.filter(attempt => attempt.sessionId === session.id)
+    const roundId = session.id
+    const attempts = sessionResults(session, data.attempts)
     const title = data.banks.find(item => item.id === session.bankId)?.name ?? modes[session.mode]
     const destination = session.bankId ? 'bank/' + session.bankId : session.mode
-    const matches = (attempt: StudyData['attempts'][number]) => attempt.sessionId === session.id && attempt.questionId === question.id
+    const matches = (attempt: StudyData['attempts'][number]) => attempt.sessionId === roundId && attempt.questionId === question.id
+    function updateRound(change: (current: StudyData, live: Session) => StudyData) {
+      update(current => {
+        const live = current.sessions.find(item => item.id === roundId)
+        if (!live || live.finished || live.order[live.position] !== question.id) return current
+        return change(current, live)
+      })
+    }
     content = <PracticeScreen key={session.id + '/' + question.id} session={session} attempts={attempts} title={title} question={question}
       favorite={data.favorites.includes(question.id)} note={data.notes[question.id] ?? ''}
       onClose={() => go(destination)} onStats={() => go('stats')}
+      onEdit={edited => update(current => editBankQuestion(current, selected.bank.id, edited))}
       onFavorite={() => update(current => ({
         ...current, favorites: current.favorites.includes(question.id)
           ? current.favorites.filter(questionId => questionId !== question.id) : [...current.favorites, question.id],
       }))}
-      onDraft={draft => update(current => replaceSession(current, { ...session, draft, updatedAt: Date.now() }))}
-      onAnswer={response => update(current => {
-        if (current.attempts.some(matches)) return current
-        const updated = replaceSession(current, { ...session, draft: [], updatedAt: Date.now() })
+      onDraft={draft => updateRound((current, live) => replaceSession(current, { ...live, draft, updatedAt: Date.now() }))}
+      onAnswer={response => updateRound((current, live) => {
+        if (!live.retrying && current.attempts.some(matches)) return current
+        const updated = replaceSession(current, { ...live, draft: [], retrying: false, updatedAt: Date.now() })
         return {
           ...updated,
           attempts: [...current.attempts, {
@@ -134,22 +140,28 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
           }],
         }
       })}
-      onSelfMark={correct => update(current => ({
-        ...current, attempts: current.attempts.map(attempt => matches(attempt) && attempt.outcome === 'ungraded'
-          ? { ...attempt, outcome: correct ? 'correct' : 'wrong' } : attempt),
-      }))}
+      onSelfMark={correct => updateRound((current, live) => {
+        const last = current.attempts.filter(matches).at(-1)
+        if (live.retrying || last?.outcome !== 'ungraded') return current
+        return { ...current, attempts: current.attempts.map(attempt => attempt === last
+          ? { ...attempt, outcome: correct ? 'correct' : 'wrong' } : attempt) }
+      })}
       onNote={value => update(current => {
         const notes = { ...current.notes }
         if (value) notes[question.id] = value
         else delete notes[question.id]
         return { ...current, notes }
       })}
+      onRedo={() => {
+        updateRound((current, live) => live.retrying || !current.attempts.some(matches) ? current
+          : replaceSession(current, { ...live, draft: [], retrying: true, updatedAt: Date.now() }))
+        window.scrollTo(0, 0)
+      }}
       onNext={() => {
-        update(current => {
-          const latest = current.sessions.find(item => item.id === session.id)
-          if (!latest || latest.finished || latest.order[latest.position] !== question.id) return current
-          const finished = latest.position + 1 === latest.order.length
-          return replaceSession(current, { ...latest, finished, position: finished ? latest.position : latest.position + 1, draft: [], updatedAt: Date.now() })
+        updateRound((current, live) => {
+          if (live.retrying || !current.attempts.some(matches)) return current
+          const finished = live.position + 1 === live.order.length
+          return replaceSession(current, { ...live, finished, position: finished ? live.position : live.position + 1, draft: [], updatedAt: Date.now() })
         })
         window.scrollTo(0, 0)
       }} />

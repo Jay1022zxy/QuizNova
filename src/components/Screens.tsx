@@ -4,11 +4,11 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import {
-  kinds, modes, summarize, type Attempt, type Bank, type PracticeMode,
+  kinds, modes, sessionResults, summarize, type Attempt, type Bank, type PracticeMode,
   type Question, type Session, type StudyData,
 } from '../study/model'
 import { AccuracyCard, BankIcon, BankRow, CollectionTile, Dialog, EmptyState, WeekChart, collectionInfo } from './ui'
-import { cleanQuestion, QuestionEditor, questionValid } from './QuestionEditor'
+import { QuestionEditDialog } from './QuestionEditor'
 import { BankExport } from './BankExport'
 import type { StudyRecords } from '../study/bankFile'
 
@@ -16,7 +16,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
   data: StudyData; active?: Session; wrongCount: number; go: (path: string) => void; onStart: (bank: Bank) => void
 }) {
   const bank = active ? data.banks.find(item => item.id === active.bankId) : data.banks[0]
-  const answered = data.attempts.filter(attempt => attempt.sessionId === active?.id).length
+  const answered = active ? sessionResults(active, data.attempts).length : 0
 
   return (
     <>
@@ -140,14 +140,7 @@ export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
           <div className="actions"><button type="submit" className="button primary">开始抽题<ArrowRight size={16} /></button></div>
         </form>
       </Dialog>}
-      {editing && <Dialog title="编辑题目" onClose={() => setEditing(undefined)}>
-        <QuestionEditor question={editing} onChange={next => setEditing({ ...next, id: editing.id })} />
-        <div className="actions"><button className="button secondary" onClick={() => setEditing(undefined)}>取消</button>
-          <button className="button primary" disabled={!questionValid(editing)} onClick={() => {
-            onEdit({ ...cleanQuestion(editing), id: editing.id })
-            setEditing(undefined)
-          }}>保存题目</button></div>
-      </Dialog>}
+      {editing && <QuestionEditDialog question={editing} onSave={onEdit} onClose={() => setEditing(undefined)} />}
       {deleting && <Dialog title="删除题库？" onClose={() => setDeleting(false)}>
         <p className="question-text">「{bank.name}」及其作答记录、收藏和笔记将从本机删除，涉及该题库的练习会结束。</p>
         <div className="actions"><button className="button secondary" onClick={() => setDeleting(false)}>取消</button>

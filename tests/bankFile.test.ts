@@ -70,6 +70,15 @@ test('从导入预览移除当前题时，续做跳到下一道保留的题并�
   assert.deepEqual(restored.notes, { new2: '补写解析' })
 })
 
+test('带记录的题库可续做进行中的重做', () => {
+  const restarting = { ...study.sessions[0], position: 0, retrying: true, draft: [] }
+  const backup = deserializeBank(serializeBank(bank, { ...study, sessions: [restarting] }))
+  assert.ok(backup.records)
+  const restored = restoreBankRecords(backup.records, 'copy', new Map([['q2', 'new2']]), () => 'copy-round')
+  assert.equal(restored.sessions[0].retrying, true)
+  assert.equal(restored.attempts[0].outcome, 'correct')
+})
+
 test('旧版空白题库仍可导入，损坏的练习记录不会串到其他题', () => {
   const legacy = {
     format: 'tijing-bank', version: 1, name: '旧题库',

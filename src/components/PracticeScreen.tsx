@@ -1,9 +1,10 @@
 import {
   ArrowLeft, ArrowRight, ChartNoAxesColumnIncreasing, Check, CircleCheck,
-  CircleX, ClipboardList, Lightbulb, PencilLine, Star,
+  CircleX, ClipboardList, Lightbulb, PencilLine, RotateCcw, Star,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { kinds, modes, summarize, type Attempt, type Question, type Session } from '../study/model'
+import { QuestionEditDialog } from './QuestionEditor'
 
 function Explanation({ question, note, onNote }: { question: Question; note: string; onNote: (value: string) => void }) {
   const [editing, setEditing] = useState(false)
@@ -49,17 +50,20 @@ interface PracticeProps {
   onClose: () => void
   onStats: () => void
   onFavorite: () => void
+  onEdit: (updated: Question) => void
   onDraft: (answer: string[]) => void
   onAnswer: (answer: string[]) => void
   onSelfMark: (correct: boolean) => void
   onNote: (value: string) => void
   onNext: () => void
+  onRedo: () => void
 }
 
 export function PracticeScreen({
   session, title, question, attempts, favorite, note, onClose, onStats,
-  onFavorite, onDraft, onAnswer, onSelfMark, onNote, onNext,
+  onFavorite, onEdit, onDraft, onAnswer, onSelfMark, onNote, onNext, onRedo,
 }: PracticeProps) {
+  const [editing, setEditing] = useState(false)
   const attempt = attempts.find(item => item.questionId === question.id)
   const feedback = useRef<HTMLDivElement>(null)
   const answered = Boolean(attempt)
@@ -118,7 +122,10 @@ export function PracticeScreen({
         <strong>{session.position + 1}<span> / {session.order.length}</span></strong>
       </div>
       <article className="panel question-card">
-        <span className="question-kind">{kinds[question.kind]}</span>
+        <div className="question-tools">
+          <span className="question-kind">{kinds[question.kind]}</span>
+          <button className="text-button" onClick={() => setEditing(true)}><PencilLine size={16} />编辑本题</button>
+        </div>
         <h1 className="question-text">{question.prompt}</h1>
         {isText
           ? <label className="field response-field">我的答案<textarea rows={4} value={selection[0] ?? ''} readOnly={answered}
@@ -156,10 +163,14 @@ export function PracticeScreen({
 
       <div className="practice-actions">
         {answered
-          ? <button className="button primary" onClick={onNext}>{last ? '完成练习' : '下一题'}<ArrowRight size={18} /></button>
+          ? <>
+            <button className="button secondary" onClick={onRedo}><RotateCcw size={17} />本题重做</button>
+            <button className="button primary" onClick={onNext}>{last ? '完成练习' : '下一题'}<ArrowRight size={18} /></button>
+          </>
           : (question.kind === 'multiple' || isText) && <button className="button primary"
             disabled={!session.draft.some(value => value.trim())} onClick={() => onAnswer(session.draft)}>提交答案<ArrowRight size={18} /></button>}
       </div>
+      {editing && <QuestionEditDialog question={question} onSave={onEdit} onClose={() => setEditing(false)} />}
     </div>
   )
 }

@@ -86,14 +86,15 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
   })
   const sessions = value.sessions.map((session: unknown) => {
     if (!isRecord(session)) throw new Error(invalid)
-    const { id, mode, order, position, draft, finished, updatedAt } = session
+    const { id, mode, order, position, draft, finished, updatedAt, retrying } = session
     if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw') ||
         !strings(order) || new Set(order).size !== order.length || !order.every(id => ids.has(id)) ||
         typeof position !== 'number' || !Number.isInteger(position) || position < 0 || position >= order.length ||
-        !strings(draft) || typeof finished !== 'boolean' || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
+        !strings(draft) || typeof finished !== 'boolean' || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) ||
+        (retrying !== undefined && typeof retrying !== 'boolean')) {
       throw new Error(invalid)
     }
-    return { id, mode, order, position, draft, finished, updatedAt } satisfies Omit<Session, 'bankId'>
+    return { id, mode, order, position, draft, finished, updatedAt, ...(retrying && { retrying }) } satisfies Omit<Session, 'bankId'>
   })
   const attempts = value.attempts.map((attempt: unknown) => {
     if (!isRecord(attempt)) throw new Error(invalid)
@@ -144,12 +145,14 @@ export function restoreBankRecords(
     const order = mapped(session.order)
     if (!order.length) return []
     const position = mapped(session.order.slice(0, session.position)).length
+    const sameQuestion = questionIds.has(session.order[session.position])
     return [{
       ...session,
       id: sessionId(session.id), bankId, order,
       position: Math.min(position, order.length - 1),
       finished: session.finished || position === order.length,
-      draft: questionIds.has(session.order[session.position]) ? session.draft : [],
+      draft: sameQuestion ? session.draft : [],
+      ...(session.retrying && !sameQuestion && { retrying: false }),
     }]
   })
   const attempts = records.attempts.flatMap(attempt => {

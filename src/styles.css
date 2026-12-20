@@ -295,6 +295,7 @@ textarea { resize: vertical; line-height: 1.5; }
 .practice-progress strong { min-width: 40px; font-size: 14px; color: var(--accent-dark); }
 .practice-progress strong span { color: var(--muted); font-weight: 550; }
 .question-card { padding: 23px; }
+.question-tools { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .question-kind { display: inline-flex; align-items: center; min-height: 26px; border-radius: 8px; padding: 4px 8px; background: var(--accent-soft); color: var(--accent-dark); font-size: 12px; font-weight: 690; }
 .question-text, .option-copy { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 .question-card h1 { font-size: clamp(20px, 3.2vw, 27px); margin: 10px 0 20px; letter-spacing: -.025em; font-weight: 740; }
@@ -390,7 +391,7 @@ textarea { resize: vertical; line-height: 1.5; }
   .mode-card small { grid-column: 2; }
   .mode-arrow { right: 12px; top: calc(50% - 9px); }
   .question-card { padding: 15px; }
-  .practice-actions .button { width: 100%; min-height: 47px; }
+  .practice-actions .button { flex: 1; min-height: 47px; }
   .stats-grid { grid-template-columns: 1fr; gap: 10px; }
 }
 

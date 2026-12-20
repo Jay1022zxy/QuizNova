@@ -1,5 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { booleanChoices, kinds, type DraftQuestion, type QuestionKind } from '../study/model'
+import { useState } from 'react'
+import { booleanChoices, kinds, type DraftQuestion, type Question, type QuestionKind } from '../study/model'
+import { Dialog } from './ui'
 
 const optionKeys = 'ABCDEFGH'
 
@@ -18,6 +20,22 @@ export function questionValid(question: DraftQuestion) {
     question.kind === 'text' || question.kind === 'boolean' ||
     (question.choices.length >= 2 && question.choices.every(option => option.text.trim()))
   )
+}
+
+export function QuestionEditDialog({ question, onSave, onClose }: {
+  question: Question; onSave: (updated: Question) => void; onClose: () => void
+}) {
+  const [draft, setDraft] = useState<DraftQuestion>(question)
+  return <Dialog title="编辑题目" onClose={onClose}>
+    <QuestionEditor question={draft} onChange={setDraft} />
+    <div className="actions">
+      <button className="button secondary" onClick={onClose}>取消</button>
+      <button className="button primary" disabled={!questionValid(draft)} onClick={() => {
+        onSave({ ...cleanQuestion(draft), id: question.id })
+        onClose()
+      }}>保存题目</button>
+    </div>
+  </Dialog>
 }
 
 export function QuestionEditor({ question, onChange }: { question: DraftQuestion; onChange: (next: DraftQuestion) => void }) {

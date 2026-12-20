@@ -35,6 +35,7 @@ export interface Session {
   draft: string[]
   finished: boolean
   updatedAt: number
+  retrying?: boolean
 }
 
 export interface Attempt {
@@ -93,10 +94,54 @@ export function replaceSession(data: StudyData, session: Session): StudyData {
   return { ...data, sessions: data.sessions.map(item => item.id === session.id ? session : item) }
 }
 
+export function sessionResults(session: Session, attempts: Attempt[]) {
+  const latest = new Map(attempts.filter(attempt => attempt.sessionId === session.id).map(attempt => [attempt.questionId, attempt]))
+  if (session.retrying) latest.delete(session.order[session.position])
+  return [...latest.values()]
+}
+
 export function grade(question: Question, response: string[]): Outcome {
   if (question.kind === 'text' || !question.answer.length) return 'ungraded'
   return response.length === question.answer.length && response.every(key => question.answer.includes(key))
     ? 'correct' : 'wrong'
+}
+
+export function editBankQuestion(data: StudyData, bankId: string, edited: Question): StudyData {
+  const original = data.banks.find(bank => bank.id === bankId)?.questions.find(question => question.id === edited.id)
+  if (!original) return data
+  const banks = data.banks.map(bank => bank.id === bankId
+    ? { ...bank, questions: bank.questions.map(question => question.id === edited.id ? edited : question) } : bank)
+  const open = new Set(data.sessions
+    .filter(session => !session.finished && session.order[session.position] === edited.id)
+    .map(session => session.id))
+  if (!open.size) return { ...data, banks }
+
+  const latest = new Map(data.attempts
+    .filter(attempt => attempt.questionId === edited.id && open.has(attempt.sessionId))
+    .map(attempt => [attempt.sessionId, attempt]))
+  const choiceKeys = new Set(edited.choices.map(choice => choice.key))
+  const outcomes = new Map<Attempt, Outcome>()
+  const sessions = data.sessions.map(session => {
+    if (!open.has(session.id)) return session
+    const sameKind = original.kind === edited.kind
+    const draft = !sameKind ? [] : edited.kind === 'text' ? session.draft : session.draft.filter(key => choiceKeys.has(key))
+    const attempt = latest.get(session.id)
+    if (!attempt || session.retrying) return { ...session, draft }
+
+    if (!sameKind || (edited.kind !== 'text' && !attempt.response.every(key => choiceKeys.has(key)))) {
+      return { ...session, draft: [], retrying: true }
+    }
+    const outcome = edited.kind === 'text'
+      ? original.answer[0] === edited.answer[0] ? attempt.outcome : 'ungraded'
+      : grade(edited, attempt.response)
+    if (outcome !== attempt.outcome) outcomes.set(attempt, outcome)
+    return session
+  })
+  const attempts = outcomes.size ? data.attempts.map(attempt => {
+    const outcome = outcomes.get(attempt)
+    return outcome ? { ...attempt, outcome } : attempt
+  }) : data.attempts
+  return { ...data, banks, sessions, attempts }
 }
 
 export function getWrongIds(attempts: Attempt[]) {
