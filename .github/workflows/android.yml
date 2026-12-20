@@ -1,0 +1,38 @@
+name: 题境 Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - run: npm test
+      - run: npm run android:sync
+      - run: sdkmanager 'platforms;android-36'
+      - name: Build APK
+        working-directory: android
+        run: |
+          bash gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../题境.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: 题境-Android
+          path: 题境.apk
+          if-no-files-found: error

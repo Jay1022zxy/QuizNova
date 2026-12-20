@@ -1,0 +1,148 @@
+import {
+  ArrowDownToLine, BookCopy, BookOpen, ChartNoAxesColumnIncreasing,
+  Check, ChevronRight, CircleHelp, FileText, Star, X,
+} from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { recentDays, summarize, type Attempt, type Bank } from '../study/model'
+
+export const logoUrl = new URL('icons/icon-192.png', document.baseURI).href
+
+export function Brand() {
+  return <span className="brand"><img src={logoUrl} width="34" height="34" alt="" />题境</span>
+}
+
+export function EmptyState({ title, detail, action }: { title: string; detail?: string; action?: ReactNode }) {
+  return (
+    <section className="panel empty">
+      <span className="icon-tile"><BookOpen size={22} /></span>
+      <h2>{title}</h2>
+      {detail && <p>{detail}</p>}
+      {action}
+    </section>
+  )
+}
+
+export function BankIcon({ source }: { source: Bank['source'] }) {
+  return <span className={'icon-tile file-' + source}>
+    {source === 'sample' ? <BookCopy size={21} /> : <FileText size={21} />}
+  </span>
+}
+
+export function BankRow({ bank, onOpen }: { bank: Bank; onOpen: () => void }) {
+  const type = { sample: '示例题库', pdf: 'PDF', docx: 'Word', tijing: '题境题库' }[bank.source]
+  return (
+    <button className="bank-row" onClick={onOpen}>
+      <BankIcon source={bank.source} />
+      <span className="row-copy"><strong>{bank.name}</strong><small>{type} · {bank.questions.length} 道题</small></span>
+      <ChevronRight size={17} className="row-arrow" />
+    </button>
+  )
+}
+
+export const collectionInfo = {
+  wrong: { label: '错题本', icon: CircleHelp, className: 'coral', empty: '还没有错题', detail: '答错的题会自动收录，答对后移出。' },
+  favorite: { label: '收藏夹', icon: Star, className: 'amber', empty: '还没有收藏', detail: '练习时点星标，想复习的题就会出现在这里。' },
+}
+
+export function CollectionTile({ type, total, onOpen }: { type: keyof typeof collectionInfo; total: number; onOpen: () => void }) {
+  const { label, icon: Icon, className } = collectionInfo[type]
+  return <button className="panel collection-tile" onClick={onOpen}>
+    <span className={'icon-tile ' + className}><Icon size={21} /></span>
+    <span className="row-copy"><strong>{label}</strong><small>{total} 道题</small></span>
+    <ChevronRight size={16} className="row-arrow" />
+  </button>
+}
+
+export function AccuracyCard({ attempts, onOpen }: { attempts: Attempt[]; onOpen?: () => void }) {
+  const { total, accuracy } = summarize(attempts)
+  return (
+    <section className="panel accuracy-card">
+      <div className="panel-heading">
+        <h2><ChartNoAxesColumnIncreasing size={19} />练习概况</h2>
+        {onOpen && <button className="text-button muted-button" onClick={onOpen} aria-label="查看学习统计"><ChevronRight size={19} /></button>}
+      </div>
+      <div className="accuracy-numbers">
+        <div><span>累计作答</span><strong>{total}<small>题</small></strong></div>
+        <div><span>正确率</span><strong>{accuracy ?? '—'}{accuracy !== null && <small>%</small>}</strong></div>
+      </div>
+    </section>
+  )
+}
+
+export function WeekChart({ attempts }: { attempts: Attempt[] }) {
+  const days = recentDays(attempts)
+  const [selected, setSelected] = useState(6)
+  const active = days[selected]
+  const max = Math.max(1, ...days.map(day => day.total))
+  const weekTotal = days.reduce((total, day) => total + day.total, 0)
+
+  return (
+    <section className="panel week-card">
+      <div className="panel-heading"><h2>近七天练习</h2><span className="weekly-total">共 {weekTotal} 题</span></div>
+      <div className="chart" aria-label="近七天每日答题数">
+        {days.map((day, index) =>
+          <button key={day.key} className={'chart-day' + (index === selected ? ' selected' : '')}
+            onClick={() => setSelected(index)} aria-pressed={index === selected}
+            aria-label={day.label + '，作答 ' + day.total + ' 题'}>
+            <span className="bar-track"><span className="bar-value" style={{ height: (day.total / max * 100) + '%' }} /></span>
+            <span>{day.label}</span>
+          </button>
+        )}
+      </div>
+      <div className="chart-caption" aria-live="polite">
+        <span>{active.label}</span><span>作答 <b>{active.total}</b> 题</span><span>答对 <b>{active.correct}</b> 题</span>
+      </div>
+    </section>
+  )
+}
+
+export function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [])
+  return (
+    <dialog ref={ref} className="dialog" aria-labelledby="dialog-title" onCancel={onClose}
+      onClick={event => { if (event.target === event.currentTarget) onClose() }}>
+      <div className="dialog-body">
+        <div className="panel-heading"><h2 id="dialog-title">{title}</h2>
+          <button className="icon-button" onClick={onClose} aria-label="关闭"><X size={20} /></button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+interface InstallPrompt extends Event {
+  prompt(): Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+export function InstallButton() {
+  const [prompt, setPrompt] = useState<InstallPrompt>()
+  const [installed, setInstalled] = useState(false)
+  useEffect(() => {
+    const offer = (event: Event) => {
+      event.preventDefault()
+      setPrompt(event as InstallPrompt)
+    }
+    const finish = () => { setInstalled(true); setPrompt(undefined) }
+    window.addEventListener('beforeinstallprompt', offer)
+    window.addEventListener('appinstalled', finish)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', offer)
+      window.removeEventListener('appinstalled', finish)
+    }
+  }, [])
+  if (installed) return <span className="install-button installed"><Check size={17} />已安装</span>
+  if (!prompt) return null
+  return <button className="install-button" onClick={async () => {
+    await prompt.prompt()
+    const result = await prompt.userChoice
+    setInstalled(result.outcome === 'accepted')
+    setPrompt(undefined)
+  }}><ArrowDownToLine size={17} />安装题境</button>
+}

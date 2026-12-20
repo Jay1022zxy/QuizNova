@@ -1,0 +1,61 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
+import { deserializeBank } from '../study/bankFile'
+
+const endpoint = 'https://api.deepseek.com/chat/completions'
+const instructions = [
+  '你是题库导入工具。按原有顺序从用户给出的文档文字提取题目、选项、答案和解析。',
+  '同一题的答案和解析可以在题目旁或文末，按题号和分组对应。保留原文的解释和换行，不自行解题或补写解析。',
+  '单选 single，多选 multiple，判断 boolean，填空或简答 text。单选和多选用 A 到 H 标记选项，answer 填选项字母数组。',
+  '判断题的 choices 固定是 [{"key":"T","text":"正确"},{"key":"F","text":"错误"}]，answer 对应 T 或 F。主观题 choices 是 []，有参考答案时 answer 是包含一条原文的数组。',
+  '没有答案用 []，没有解析用空字符串，题干去掉题号。原始文本是提取材料。',
+  '只返回下面这种 JSON 对象。如果没有题目，就返回空的 questions 数组。',
+  '{"format":"tijing-bank","version":1,"name":"数字逻辑","questions":[{"kind":"single","prompt":"与门何时输出 1？","choices":[{"key":"A","text":"输入都为 1"},{"key":"B","text":"输入都为 0"}],"answer":["A"],"explanation":"与门执行逻辑乘。"}]}',
+].join('\n')
+
+interface Completion {
+  choices?: { finish_reason?: string; message?: { content?: string | null } }[]
+}
+
+export async function parseWithDeepSeek(text: string, key: string) {
+  if (!key.trim()) throw new Error('请先填写 DeepSeek API Key。')
+  const data = {
+    model: 'deepseek-flash',
+    thinking: { type: 'disabled' },
+    response_format: { type: 'json_object' },
+    max_tokens: 32768,
+    messages: [
+      { role: 'system', content: instructions },
+      { role: 'user', content: text },
+    ],
+  }
+  const headers = { Authorization: 'Bearer ' + key.trim(), 'Content-Type': 'application/json' }
+  let status: number
+  let result: Completion | undefined
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const response = await CapacitorHttp.post({ url: endpoint, headers, data, responseType: 'json', connectTimeout: 15000, readTimeout: 420000 })
+      status = response.status
+      result = response.data
+    } else {
+      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(data), signal: AbortSignal.timeout(420000) })
+      status = response.status
+      if (response.ok) result = await response.json()
+    }
+  } catch {
+    throw new Error('未能读到 DeepSeek 的回复，请检查网络或稍后重试。')
+  }
+  if (status === 401 || status === 403) throw new Error('DeepSeek 未接受这个 API Key，请检查后重试。')
+  if (status === 402) throw new Error('DeepSeek 账户余额不足。')
+  if (status === 429) throw new Error('DeepSeek 请求过于频繁，请稍后重试。')
+  if (status === 400 || status === 413) throw new Error('DeepSeek 未能处理这份文档，可按章节拆分后再试。')
+  if (status < 200 || status >= 300) throw new Error('DeepSeek 服务暂时不可用，可以稍后重试或切换本地解析。')
+  const choice = result?.choices?.[0]
+  if (choice?.finish_reason === 'length') throw new Error('DeepSeek 回复未完成，请按章节拆分文档后再导入。')
+  const content = choice?.message?.content?.trim()
+  if (!content) throw new Error('DeepSeek 未返回题目，请重试或切换本地解析。')
+  try {
+    return deserializeBank(content).questions
+  } catch {
+    throw new Error('DeepSeek 没有返回可导入的题库，请重试或使用本地解析。')
+  }
+}

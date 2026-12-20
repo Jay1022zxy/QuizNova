@@ -1,0 +1,198 @@
+import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, House, Star, Upload } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ImportScreen } from './components/ImportScreen'
+import { PracticeScreen } from './components/PracticeScreen'
+import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from './components/Screens'
+import { Brand, EmptyState, InstallButton } from './components/ui'
+import {
+  createSession, getWrongIds, grade, modes, replaceSession,
+  type Bank, type PracticeMode, type StudyData,
+} from './study/model'
+import { useStudy } from './study/store'
+
+const navigation = [
+  { path: 'home', title: '学习首页', mobile: '首页', icon: House },
+  { path: 'library', title: '我的题库', mobile: '题库', icon: BookOpen },
+  { path: 'stats', title: '学习统计', mobile: '统计', icon: ChartNoAxesColumnIncreasing },
+] as const
+
+const collections = [
+  { path: 'wrong', title: '错题本', icon: CircleHelp },
+  { path: 'favorite', title: '收藏夹', icon: Star },
+] as const
+
+const readPath = () => window.location.hash.slice(1) || 'home'
+
+function StudyApp({ data, update, saveFailed, retrySave }: {
+  data: StudyData; update: (change: (current: StudyData) => StudyData) => void
+  saveFailed: boolean; retrySave: () => void
+}) {
+  const [path, setPath] = useState(readPath)
+  const [apiKey, setApiKey] = useState('')
+  useEffect(() => {
+    const read = () => { setPath(readPath()); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', read)
+    return () => window.removeEventListener('hashchange', read)
+  }, [])
+
+  function go(next: string) {
+    if (readPath() !== next) window.location.hash = next
+    setPath(next)
+    window.scrollTo(0, 0)
+  }
+
+  const [page, id] = path.split('/')
+  const index = useMemo(() => new Map(data.banks.flatMap(bank => bank.questions.map(question => [question.id, { bank, question }] as const))), [data.banks])
+  const wrong = useMemo(() => getWrongIds(data.attempts), [data.attempts])
+  const active = data.sessions.filter(session => !session.finished).sort((a, b) => b.updatedAt - a.updatedAt)[0]
+  const bank = data.banks.find(item => item.id === id)
+  const session = data.sessions.find(item => item.id === id)
+  const selected = session && index.get(session.order[session.position])
+
+  function start(mode: PracticeMode, from: Bank | null, count?: number) {
+    const bankId = from?.id ?? null
+    const existing = data.sessions.find(item => item.bankId === bankId && item.mode === mode && !item.finished)
+    if (existing) {
+      update(current => replaceSession(current, { ...existing, updatedAt: Date.now() }))
+      go('practice/' + existing.id)
+      return
+    }
+    const ids = from ? from.questions.map(question => question.id)
+      : [...(mode === 'wrong' ? wrong : data.favorites)].filter(questionId => index.has(questionId))
+    if (!ids.length) return
+    const started = createSession(ids, mode, bankId, count)
+    update(current => ({
+      ...current, sessions: [...current.sessions.filter(item => item.bankId !== bankId || item.mode !== mode), started],
+    }))
+    go('practice/' + started.id)
+  }
+
+  let content
+  if (page === 'library') content = <Library banks={data.banks} go={go} />
+  else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} wrongCount={wrong.size} />
+  else if (page === 'import') content = <ImportScreen apiKey={apiKey} onKeyChange={setApiKey} onBack={() => go('library')} onImport={imported => {
+    update(current => ({ ...current, banks: [imported, ...current.banks] }))
+    go('bank/' + imported.id)
+  }} />
+  else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} notes={data.notes} onBack={() => go('library')}
+    unfinished={data.sessions.filter(item => item.bankId === bank.id && !item.finished)}
+    onStart={(mode, count) => start(mode, bank, count)}
+    onEdit={edited => update(current => ({
+      ...current, banks: current.banks.map(item => item.id === bank.id
+        ? { ...item, questions: item.questions.map(question => question.id === edited.id ? edited : question) } : item),
+    }))}
+    onDelete={() => {
+      const ids = new Set(bank.questions.map(question => question.id))
+      update(current => ({
+        ...current,
+        banks: current.banks.filter(item => item.id !== bank.id),
+        sessions: current.sessions.filter(item => !item.order.some(questionId => ids.has(questionId))),
+        attempts: current.attempts.filter(item => item.bankId !== bank.id),
+        favorites: current.favorites.filter(questionId => !ids.has(questionId)),
+        notes: Object.fromEntries(Object.entries(current.notes).filter(([questionId]) => !ids.has(questionId))),
+      }))
+      go('library')
+    }} />
+  else if (page === 'wrong' || page === 'favorite') {
+    const ids = page === 'wrong' ? [...wrong] : data.favorites
+    const entries = ids.flatMap(questionId => {
+      const entry = index.get(questionId)
+      return entry ? [entry] : []
+    })
+    content = <CollectionScreen type={page} entries={entries} onStart={() => start(page, null)}
+      resumable={data.sessions.some(item => item.mode === page && !item.finished)} />
+  } else if (page === 'practice' && session && selected) {
+    const { question } = selected
+    const attempts = data.attempts.filter(attempt => attempt.sessionId === session.id)
+    const title = data.banks.find(item => item.id === session.bankId)?.name ?? modes[session.mode]
+    const destination = session.bankId ? 'bank/' + session.bankId : session.mode
+    const matches = (attempt: StudyData['attempts'][number]) => attempt.sessionId === session.id && attempt.questionId === question.id
+    content = <PracticeScreen key={session.id + '/' + question.id} session={session} attempts={attempts} title={title} question={question}
+      favorite={data.favorites.includes(question.id)} note={data.notes[question.id] ?? ''}
+      onClose={() => go(destination)} onStats={() => go('stats')}
+      onFavorite={() => update(current => ({
+        ...current, favorites: current.favorites.includes(question.id)
+          ? current.favorites.filter(questionId => questionId !== question.id) : [...current.favorites, question.id],
+      }))}
+      onDraft={draft => update(current => replaceSession(current, { ...session, draft, updatedAt: Date.now() }))}
+      onAnswer={response => update(current => {
+        if (current.attempts.some(matches)) return current
+        const updated = replaceSession(current, { ...session, draft: [], updatedAt: Date.now() })
+        return {
+          ...updated,
+          attempts: [...current.attempts, {
+            sessionId: session.id, questionId: question.id, bankId: selected.bank.id,
+            response, outcome: grade(question, response), at: Date.now(),
+          }],
+        }
+      })}
+      onSelfMark={correct => update(current => ({
+        ...current, attempts: current.attempts.map(attempt => matches(attempt) && attempt.outcome === 'ungraded'
+          ? { ...attempt, outcome: correct ? 'correct' : 'wrong' } : attempt),
+      }))}
+      onNote={value => update(current => {
+        const notes = { ...current.notes }
+        if (value) notes[question.id] = value
+        else delete notes[question.id]
+        return { ...current, notes }
+      })}
+      onNext={() => {
+        update(current => {
+          const latest = current.sessions.find(item => item.id === session.id)
+          if (!latest || latest.finished || latest.order[latest.position] !== question.id) return current
+          const finished = latest.position + 1 === latest.order.length
+          return replaceSession(current, { ...latest, finished, position: finished ? latest.position : latest.position + 1, draft: [], updatedAt: Date.now() })
+        })
+        window.scrollTo(0, 0)
+      }} />
+  } else if (page === 'practice' || page === 'bank') {
+    content = <EmptyState title="找不到这次练习或题库" action={<button className="button primary" onClick={() => go('library')}>返回题库</button>} />
+  } else content = <Dashboard data={data} active={active} wrongCount={wrong.size} go={go} onStart={item => start('ordered', item)} />
+
+  const tab = page === 'bank' || page === 'import' ? 'library' : page
+  const practicing = page === 'practice' && Boolean(session && selected)
+  return (
+    <div className={'app-shell' + (practicing ? ' practicing' : '')}>
+      <aside className="sidebar">
+        <button className="brand-button" onClick={() => go('home')}><Brand /></button>
+        <nav aria-label="主导航">
+          {navigation.map(({ path, title, icon: Icon }) =>
+            <button key={path} className={'nav-button' + (tab === path ? ' active' : '')} aria-current={tab === path ? 'page' : undefined}
+              onClick={() => go(path)}><Icon size={20} />{title}</button>
+          )}
+          <div className="nav-divider" />
+          {collections.map(({ path, title, icon: Icon }) =>
+            <button key={path} className={'nav-button' + (tab === path ? ' active' : '')} aria-current={tab === path ? 'page' : undefined}
+              onClick={() => go(path)}><Icon size={20} />{title}</button>
+          )}
+        </nav>
+        <div className="sidebar-footer"><InstallButton /><span>题库和记录保存在此设备</span></div>
+      </aside>
+      <header className="mobile-header">
+        <button className="brand-button" onClick={() => go('home')}><Brand /></button>
+        <button className="button secondary" onClick={() => go('import')}><Upload size={16} />导入</button>
+      </header>
+      <main className="main-content">
+        {saveFailed && <div className="notice error" role="alert">本次更改尚未写入设备。<button className="text-button" onClick={retrySave}>重试保存</button></div>}
+        {content}
+      </main>
+      <nav className="mobile-nav" aria-label="手机导航">
+        {navigation.map(({ path, mobile, icon: Icon }) =>
+          <button key={path} className={tab === path ? 'active' : ''} aria-current={tab === path ? 'page' : undefined}
+            onClick={() => go(path)}><Icon size={22} />{mobile}</button>
+        )}
+      </nav>
+    </div>
+  )
+}
+
+export default function App() {
+  const { data, update, loadFailed, saveFailed, retrySave } = useStudy()
+  if (loadFailed) return <main className="loading-page">
+    <EmptyState title="无法读取本地题库" detail="请确认当前环境允许保存网站数据。" action={
+      <button className="button primary" onClick={() => location.reload()}>重新加载</button>
+    } />
+  </main>
+  if (!data) return <main className="loading-page" role="status"><Brand /><p>正在打开题库…</p></main>
+  return <StudyApp data={data} update={update} saveFailed={saveFailed} retrySave={retrySave} />
+}
