@@ -146,8 +146,11 @@ svg { flex-shrink: 0; vertical-align: middle; }
 
 .app-shell { --sidebar-width: 218px; }
 .sidebar {
-  position: fixed; inset: 0 auto 0 0; z-index: 3; width: var(--sidebar-width);
-  display: flex; flex-direction: column; padding: 34px 18px 24px; background: var(--surface);
+  position: fixed; inset: 0 auto 0 0; z-index: 3;
+  width: calc(var(--sidebar-width) + env(safe-area-inset-left, 0px));
+  display: flex; flex-direction: column; overflow-y: auto; background: var(--surface);
+  padding: calc(34px + env(safe-area-inset-top, 0px)) 18px calc(24px + env(safe-area-inset-bottom, 0px))
+    calc(18px + env(safe-area-inset-left, 0px));
   border-right: 1px solid var(--line);
 }
 .brand-button { background: none; border: 0; padding: 0; text-align: left; border-radius: 9px; }
@@ -162,7 +165,7 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .nav-button:hover { background: var(--surface-hover); color: var(--ink); }
 .nav-button.active { color: var(--accent-text); background: var(--accent-soft); font-weight: 700; }
 .nav-divider { height: 1px; background: var(--line); margin: 13px 10px; }
-.sidebar-footer { margin-top: auto; color: var(--muted); font-size: 11px; padding: 0 10px; line-height: 1.6; }
+.sidebar-footer { margin-top: auto; color: var(--muted); font-size: 11px; padding: 12px 10px 0; line-height: 1.6; }
 .settings-button { gap: 8px; width: 100%; min-height: 40px; margin-bottom: 10px; padding-inline: 7px; }
 .header-actions { display: flex; align-items: center; gap: 7px; }
 .install-button {
@@ -172,7 +175,13 @@ svg { flex-shrink: 0; vertical-align: middle; }
 }
 .install-button.installed { color: var(--success); background: var(--success-soft); }
 .mobile-header, .mobile-nav { display: none; }
-.main-content { margin-left: var(--sidebar-width); padding: 46px clamp(24px, 3.45vw, 62px) 54px; }
+.main-content {
+  --page-gutter: clamp(24px, 3.45vw, 62px);
+  margin-left: calc(var(--sidebar-width) + env(safe-area-inset-left, 0px));
+  padding: calc(46px + env(safe-area-inset-top, 0px))
+    max(var(--page-gutter), env(safe-area-inset-right, 0px))
+    calc(54px + env(safe-area-inset-bottom, 0px)) var(--page-gutter);
+}
 .main-content > * { max-width: 1190px; margin-left: auto; margin-right: auto; }
 .main-content > .narrow-page { max-width: 790px; }
 .loading-page { display: grid; align-content: center; justify-items: center; min-height: 100dvh; padding: 24px; gap: 14px; }
@@ -548,7 +557,57 @@ button.option:not(:disabled):hover, .option.picked { border-color: var(--accent-
 .summary-numbers strong { color: var(--ink); font-size: 24px; }
 .summary-numbers span { color: var(--muted); font-size: 12px; }
 
-@media (max-width: 880px) {
+@media (min-width: 720px) and (max-width: 1023px) {
+  .app-shell { --sidebar-width: 148px; }
+  .sidebar { padding-inline: calc(10px + env(safe-area-inset-left, 0px)) 10px; }
+  .sidebar .brand-button { margin-inline: 6px; }
+  .nav-button { gap: 8px; padding-inline: 9px; }
+  .sidebar-footer { padding-inline: 6px; }
+  .dashboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "hero overview" "shortcuts shortcuts" "week banks";
+  }
+}
+
+@media (min-width: 720px) and (max-width: 1399px) and (min-height: 501px),
+       (min-width: 720px) and (pointer: coarse) and (min-height: 501px) {
+  .main-content {
+    --page-gutter: clamp(20px, 3vw, 42px);
+    padding-top: calc(28px + env(safe-area-inset-top, 0px));
+  }
+  .hero { min-height: 198px; padding: 22px; }
+  .hero-mark { width: 104px; height: 104px; opacity: .34; }
+  .practicing .sidebar { display: none; }
+  .practicing .main-content {
+    margin-left: 0;
+    padding-left: max(var(--page-gutter), env(safe-area-inset-left, 0px));
+  }
+  .practice-top .icon-button, .overview-trigger { min-height: 48px; }
+  .practice-top .icon-button { width: 48px; }
+  .practice-view-switch button, .question-tools-actions .text-button { min-height: 44px; }
+  .option-copy { font-size: calc(17px * var(--reading-scale)); }
+  .explanation p { font-size: calc(16px * var(--reading-scale)); }
+  .practice-actions .button { min-width: 104px; min-height: 48px; }
+}
+
+@media (min-width: 1024px) and (max-width: 1399px) and (orientation: landscape),
+       (min-width: 1024px) and (pointer: coarse) and (orientation: landscape) {
+  .main-content > .practice-page:has(.practice-review:not(:empty)) { max-width: 1110px; }
+  .practice-swipe:has(.practice-review:not(:empty)) {
+    display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    align-items: start; gap: 20px;
+  }
+  .practice-review > :first-child { margin-top: 0; }
+}
+
+@media (min-width: 720px) and (max-height: 730px) {
+  .sidebar { padding-block: calc(16px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .sidebar .brand-button { margin-bottom: 18px; }
+  .sidebar nav { gap: 3px; }
+  .nav-divider { margin-block: 6px; }
+}
+
+@media (width < 720px), (max-height: 500px) and (width < 1024px) {
   .sidebar { display: none; }
   .mobile-header {
     display: flex; justify-content: space-between; align-items: center; gap: 10px;
@@ -560,6 +619,7 @@ button.option:not(:disabled):hover, .option.picked { border-color: var(--accent-
   .mobile-header .button { min-height: 37px; padding-inline: 11px; font-size: 13px; }
   .main-content { margin-left: 0; padding: 23px 20px calc(82px + env(safe-area-inset-bottom, 0px)); }
   .page-import { display: none; }
+  .dashboard-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "shortcuts" "overview" "week" "banks"; }
   .mobile-nav {
     z-index: 3; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: fixed;
     inset: auto 0 0 0; background: var(--surface); border-top: 1px solid var(--line);
@@ -582,7 +642,7 @@ button.option:not(:disabled):hover, .option.picked { border-color: var(--accent-
   .page-heading p { font-size: 13px; margin-top: 5px; }
   .bank-heading { align-items: flex-start; flex-wrap: wrap; }
   .bank-tools .button { min-height: 40px; }
-  .dashboard-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; grid-template-areas: "hero" "shortcuts" "overview" "week" "banks"; }
+  .dashboard-grid { gap: 12px; }
   .hero { min-height: 180px; padding: 19px; }
   .hero h2 { font-size: 24px; }
   .hero-button { margin-top: 15px; }

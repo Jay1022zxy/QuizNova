@@ -261,32 +261,34 @@ export function PracticeScreen({
           </a> : <small className="translation-source muted">浏览器本地译文</small>)}
       </article>
 
-      {attempt && <div ref={feedback} className="feedback" aria-live="polite">
-        <section className={'result-band ' + attempt.outcome}>
-          {attempt.outcome === 'correct' ? <CircleCheck size={21} /> : attempt.outcome === 'wrong' ? <CircleX size={21} /> : <ClipboardList size={21} />}
-          <div>
-            <strong>{attempt.outcome === 'correct' ? '答对了' : attempt.outcome === 'wrong' ? '答错了' : '已提交'}</strong>
-            <p>{answerText ? (isText ? '参考答案：' : '正确答案：') + answerText : '这道题暂未设置参考答案。'}</p>
-          </div>
-        </section>
-        <QuestionAttemptStats attempts={questionHistory} />
-        {isText && answerText && attempt.outcome === 'ungraded' &&
-          <div className="self-grade"><span>对照答案后自评</span><button className="button secondary" onClick={() => onSelfMark(false)}>答错</button>
-            <button className="button secondary" onClick={() => { onSelfMark(true); if (autoNext && !showAi) setAdvancing(true) }}>答对</button></div>}
-        {advancing && delayMs > 0 && <button className="text-button stay-button" onClick={() => setAdvancing(false)}>留在本题</button>}
-      </div>}
-      {showSolution && <div className="solution-details">
-        {reveal && <p className="result-band"><strong>{answerText ? `${isText ? '参考答案' : '正确答案'}：${answerText}` : '这道题暂未设置参考答案。'}</strong></p>}
-        <Explanation question={question} note={note} generated={aiExplanation} sectionRef={explanationPanel}
-          onNote={onNote} onEditStart={() => setAdvancing(false)} />
-      </div>}
-      {showAi && !(showSolution && aiExplanation) && <section className="explanation ai-explanation" ref={aiPanel} aria-live="polite">
-        <div className="panel-heading"><h3><Lightbulb size={19} />AI 解析</h3></div>
-        {aiExplanation ? <><p className="question-text">{aiExplanation.text}</p><AiCost cost={aiExplanation.cost} /></>
-          : pending ? <p className="muted" role="status">正在生成解析…</p>
-            : !hasApiKey ? <p>请先填写 DeepSeek API Key。<button className="text-button" onClick={onSettings}>打开设置</button></p>
-              : aiError && <p>{aiError}<button className="text-button" onClick={() => void openAi()}>重试</button></p>}
-      </section>}
+      <div className="practice-review">
+        {attempt && <div ref={feedback} className="feedback" aria-live="polite">
+          <section className={'result-band ' + attempt.outcome}>
+            {attempt.outcome === 'correct' ? <CircleCheck size={21} /> : attempt.outcome === 'wrong' ? <CircleX size={21} /> : <ClipboardList size={21} />}
+            <div>
+              <strong>{attempt.outcome === 'correct' ? '答对了' : attempt.outcome === 'wrong' ? '答错了' : '已提交'}</strong>
+              <p>{answerText ? (isText ? '参考答案：' : '正确答案：') + answerText : '这道题暂未设置参考答案。'}</p>
+            </div>
+          </section>
+          <QuestionAttemptStats attempts={questionHistory} />
+          {isText && answerText && attempt.outcome === 'ungraded' &&
+            <div className="self-grade"><span>对照答案后自评</span><button className="button secondary" onClick={() => onSelfMark(false)}>答错</button>
+              <button className="button secondary" onClick={() => { onSelfMark(true); if (autoNext && !showAi) setAdvancing(true) }}>答对</button></div>}
+          {advancing && delayMs > 0 && <button className="text-button stay-button" onClick={() => setAdvancing(false)}>留在本题</button>}
+        </div>}
+        {showSolution && <div className="solution-details">
+          {reveal && <p className="result-band"><strong>{answerText ? `${isText ? '参考答案' : '正确答案'}：${answerText}` : '这道题暂未设置参考答案。'}</strong></p>}
+          <Explanation question={question} note={note} generated={aiExplanation} sectionRef={explanationPanel}
+            onNote={onNote} onEditStart={() => setAdvancing(false)} />
+        </div>}
+        {showAi && !(showSolution && aiExplanation) && <section className="explanation ai-explanation" ref={aiPanel} aria-live="polite">
+          <div className="panel-heading"><h3><Lightbulb size={19} />AI 解析</h3></div>
+          {aiExplanation ? <><p className="question-text">{aiExplanation.text}</p><AiCost cost={aiExplanation.cost} /></>
+            : pending ? <p className="muted" role="status">正在生成解析…</p>
+              : !hasApiKey ? <p>请先填写 DeepSeek API Key。<button className="text-button" onClick={onSettings}>打开设置</button></p>
+                : aiError && <p>{aiError}<button className="text-button" onClick={() => void openAi()}>重试</button></p>}
+        </section>}
+      </div>
       </div>
 
       <div className="practice-actions">
