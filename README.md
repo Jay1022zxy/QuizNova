@@ -111,6 +111,22 @@ keytool -genkeypair -v -keystore tijing-release.p12 -storetype PKCS12 -alias tij
 
 从旧的调试签名版换到正式版时，在旧版中将题库逐个导出为「题库与练习记录」备份。卸载旧版、安装正式版后，再导入备份。同一正式签名的后续版本可以直接覆盖安装。
 
+## iOS
+
+iOS 版支持 iOS 16.4 及以上版本。可从「文件」导入带文字层的 PDF、Word（`.docx`）、题境题库和全量备份。导出时点「导出文件」，在系统分享面板中选择「存储到文件」，也可通过隔空投送等方式发送。iOS 版暂未提供离线翻译。
+
+在装有 Xcode 的 Mac 上运行：
+
+```sh
+npm ci
+npm run ios:sync
+open ios/App/App.xcodeproj
+```
+
+选中 `App` scheme 并运行到 iPhone 模拟器。GitHub Actions 的「题境 iOS」工作流也会构建可安装到模拟器的 `tijing-ios-simulator` 产物。
+
+发布到 TestFlight 时，在 App Store Connect 创建对应的 App 记录，在 Xcode 的 Signing & Capabilities 为 App 选择 Apple Developer 团队。选择通用 iOS 真机目标后运行 Product → Archive，再在 Organizer 中将构建上传到 App Store Connect，处理完成后即可在 TestFlight 中分发给测试人员。
+
 ## 参考
 
 - 导入预览和本地题库管理。[拾题 PickQ](https://github.com/Nauv357/pickq)

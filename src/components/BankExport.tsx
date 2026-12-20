@@ -8,7 +8,7 @@ import { Dialog } from './ui'
 interface Payload { name: string; data: string }
 const nativeFiles = registerPlugin<{
   save(payload: Payload): Promise<{ saved: boolean }>
-  share(payload: Payload): Promise<void>
+  share(payload: Payload): Promise<{ completed?: boolean } | void>
 }>('BankFiles')
 
 export function BankExport({ bank, selected, study, onClose }: {
@@ -17,12 +17,14 @@ export function BankExport({ bank, selected, study, onClose }: {
   const [includeRecords, setIncludeRecords] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const android = Capacitor.getPlatform() === 'android'
+  const platform = Capacitor.getPlatform()
+  const android = platform === 'android'
+  const ios = platform === 'ios'
   const suffix = includeRecords ? '-题境练习备份.json' : '-题境题库.json'
   const name = bank ? bank.name.replace(/[<>:"/\\|?*]/g, '_').slice(0, 58) + suffix
     : `题境-${selected ? '所选题库' : '全量备份'}-${new Date().toISOString().slice(0, 10)}.json`
   const title = bank ? '导出题库' : selected ? `导出 ${selected.size} 个题库` : '备份全部题库'
-  const canShare = android || Boolean(navigator.canShare?.({ files: [new File([], name, { type: 'application/json' })] }))
+  const canShare = android || ios || Boolean(navigator.canShare?.({ files: [new File([], name, { type: 'application/json' })] }))
 
   async function exportFile(share: boolean) {
     setError('')
@@ -33,6 +35,9 @@ export function BankExport({ bank, selected, study, onClose }: {
       if (android) {
         if (share) await nativeFiles.share({ name, data })
         else if (!(await nativeFiles.save({ name, data })).saved) return
+      } else if (ios) {
+        const result = await nativeFiles.share({ name, data })
+        if (!result?.completed) return
       } else {
         const file = new File([data], name, { type: 'application/json' })
         if (share) {
@@ -67,8 +72,8 @@ export function BankExport({ bank, selected, study, onClose }: {
     </fieldset> : <p>将 {study.banks.length} 个题库及练习记录、收藏、待巩固题目和笔记保存到一个文件。可在「导入」中恢复。</p>}
     {error && <p className="notice error" role="alert">{error}</p>}
     <div className="actions">
-      <button className="button secondary" disabled={busy} onClick={() => void exportFile(false)}><Upload size={17} />保存文件</button>
-      {canShare && <button className="button primary" disabled={busy} onClick={() => void exportFile(true)}><Share2 size={17} />发送文件</button>}
+      {!ios && <button className="button secondary" disabled={busy} onClick={() => void exportFile(false)}><Upload size={17} />保存文件</button>}
+      {canShare && <button className="button primary" disabled={busy} onClick={() => void exportFile(true)}><Share2 size={17} />{ios ? '导出文件' : '发送文件'}</button>}
     </div>
   </Dialog>
 }

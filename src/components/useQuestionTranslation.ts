@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { useState } from 'react'
 import type { Question } from '../study/model'
 import { hasEnglish, translateEnglish } from '../study/translation'
@@ -34,5 +35,5 @@ export function useQuestionTranslation(question: Question) {
     }
   }
 
-  return { available: english.length > 0, result: visible && current ? result.texts : undefined, pending, error, toggle }
+  return { available: Capacitor.getPlatform() !== 'ios' && english.length > 0, result: visible && current ? result.texts : undefined, pending, error, toggle }
 }
