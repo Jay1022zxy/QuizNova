@@ -33,6 +33,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        clientsClaim: true,
+        skipWaiting: true,
         globPatterns: ['**/*.{js,mjs,css,html,png,webmanifest,bcmap,pfb,ttf,wasm}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
