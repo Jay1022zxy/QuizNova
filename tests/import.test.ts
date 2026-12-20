@@ -87,3 +87,23 @@ test('独立数字题号、两栏选项和同行答案解析', () => {
   assert.deepEqual(question.answer, ['B'])
   assert.equal(question.explanation, '这个定义出现在《人有人的用处》。')
 })
+test('识别同行选项、漏写标点的选项和题干中的数字', () => {
+  const imported = parseQuestions([
+    '一、单选题',
+    '1.研究对象是（ A ）。A.电路 B.开关 C.电池',
+    '2.10.主要用途是（ B ）。',
+    'A测量',
+    'B.发电',
+    '3.20世纪出现的技术是（ B ）。',
+    'A.古法测量',
+    'B.激光测量',
+    '三 判断题',
+    '79. The rule applies until the age of',
+    '15.',
+    '答案 F（错误）',
+    '讲解 正确年龄见教材。',
+  ].join('\n'))
+  assert.deepEqual(imported.map(question => question.answer), [['A'], ['B'], ['B'], ['F']])
+  assert.match(imported[3].prompt, /15\.$/)
+  assert.equal(imported[3].explanation, '正确年龄见教材。')
+})

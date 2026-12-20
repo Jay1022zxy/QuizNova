@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { StudyData } from './model'
 import { sampleBank } from './sample'
 
-const keys = ['banks', 'sessions', 'attempts', 'favorites', 'notes'] as const
+const keys = ['banks', 'sessions', 'attempts', 'favorites', 'notes', 'aiExplanations'] as const
 type Key = (typeof keys)[number]
 const database = createStore('quiznova', 'study')
 
 function defaultStudy(): StudyData {
-  return { banks: [sampleBank], sessions: [], attempts: [], favorites: [], notes: {} }
+  return { banks: [sampleBank], sessions: [], attempts: [], favorites: [], notes: {}, aiExplanations: {} }
 }
 
 export function useStudy() {
@@ -20,12 +20,13 @@ export function useStudy() {
 
   useEffect(() => {
     let mounted = true
-    getMany([...keys], database).then(([banks, sessions, attempts, favorites, notes]) => {
+    getMany([...keys], database).then(([banks, sessions, attempts, favorites, notes, aiExplanations]) => {
       if (!mounted) return
       const initial = defaultStudy()
       current.current = {
         banks: banks ?? initial.banks, sessions: sessions ?? initial.sessions,
         attempts: attempts ?? initial.attempts, favorites: favorites ?? initial.favorites, notes: notes ?? initial.notes,
+        aiExplanations: aiExplanations ?? initial.aiExplanations,
       }
       setData(current.current)
     }).catch(() => { if (mounted) setLoadFailed(true) })

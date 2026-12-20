@@ -50,12 +50,12 @@ export function BankExport({ bank, study, onClose }: { bank: Bank; study: StudyR
   }
 
   return <Dialog title="导出题库" onClose={onClose}>
-    <fieldset className="export-options" aria-label="导出内容" disabled={busy}>
-      <label className="export-option">
+    <fieldset className="radio-options" aria-label="导出内容" disabled={busy}>
+      <label className="radio-option">
         <input type="radio" name="export-content" checked={!includeRecords} onChange={() => setIncludeRecords(false)} />
         <span><strong>空白题库</strong><small>保留题目、答案和题库解析，导入后从头练习。</small></span>
       </label>
-      <label className="export-option">
+      <label className="radio-option">
         <input type="radio" name="export-content" checked={includeRecords} onChange={() => setIncludeRecords(true)} />
         <span><strong>题库与练习记录</strong><small>一并保存续做进度、作答记录、错题、收藏和笔记。</small></span>
       </label>

@@ -1,11 +1,11 @@
 import {
   ArrowLeft, ArrowRight, BookOpen, ChevronRight, Download, ListOrdered, PencilLine,
-  Play, Shuffle, Sparkles, Target, Trash2, Upload,
+  Play, Shuffle, Target, Trash2, Upload,
 } from 'lucide-react'
 import { useState } from 'react'
 import {
   kinds, modes, sessionResults, summarize, type Attempt, type Bank, type PracticeMode,
-  type Question, type Session, type StudyData,
+  type Question, type QuestionKind, type Session, type StudyData,
 } from '../study/model'
 import { AccuracyCard, BankIcon, BankRow, CollectionTile, Dialog, EmptyState, WeekChart, collectionInfo } from './ui'
 import { QuestionEditDialog } from './QuestionEditor'
@@ -39,12 +39,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
               {active ? '继续答题' : bank ? '开始答题' : '导入题库'}<ArrowRight size={17} />
             </button>
           </div>
-          <div className="hero-art" aria-hidden="true">
-            <i className="orbit orbit-outside" /><i className="orbit orbit-inside" /><i className="orbit-dot" />
-            <div className="paper paper-back" />
-            <div className="paper paper-front"><span /><i /><i /><i /><b><span className="paper-check" /></b></div>
-            <Sparkles className="art-sparkle" size={32} strokeWidth={1.65} />
-          </div>
+          <BookOpen className="hero-mark" size={118} strokeWidth={1} aria-hidden="true" />
         </section>
         <div className="dashboard-overview"><AccuracyCard attempts={data.attempts} onOpen={() => go('stats')} /></div>
         <div className="dashboard-shortcuts">
@@ -81,13 +76,13 @@ export function Library({ banks, go }: { banks: Bank[]; go: (path: string) => vo
 }
 
 const bankModes = [
-  { mode: 'ordered', icon: ListOrdered, detail: '按题库原顺序作答', style: 'violet' },
-  { mode: 'shuffle', icon: Shuffle, detail: '打乱全部题目，不重复', style: 'aqua' },
-  { mode: 'draw', icon: Target, detail: '随机抽取指定数量的题目', style: 'amber' },
+  { mode: 'ordered', icon: ListOrdered, detail: '按题库原顺序作答' },
+  { mode: 'shuffle', icon: Shuffle, detail: '打乱全部题目，不重复' },
+  { mode: 'draw', icon: Target, detail: '随机抽取指定数量的题目' },
 ] as const
 
 export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
-  bank: Bank; study: StudyRecords; onBack: () => void; onStart: (mode: PracticeMode, count?: number) => void
+  bank: Bank; study: StudyRecords; onBack: () => void; onStart: (mode: PracticeMode, count?: number, kind?: QuestionKind) => void
   onDelete: () => void; onEdit: (question: Question) => void
 }) {
   const [draw, setDraw] = useState(false)
@@ -96,6 +91,11 @@ export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
   const [editing, setEditing] = useState<Question>()
   const [deleting, setDeleting] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const topics = (['single', 'multiple', 'boolean'] as const).flatMap(kind => {
+    const size = bank.questions.filter(question => question.kind === kind).length
+    const session = study.sessions.find(item => item.bankId === bank.id && item.kind === kind && !item.finished)
+    return size || session ? [{ kind, size, session }] : []
+  })
 
   return (
     <>
@@ -108,19 +108,26 @@ export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
         </div>
       </div>
       <div className="mode-grid">
-        {bankModes.map(({ mode, icon: Icon, detail, style }) => {
-          const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && !item.finished)
+        {bankModes.map(({ mode, icon: Icon, detail }) => {
+          const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && !item.kind && !item.finished)
           return <button className="panel mode-card" key={mode} onClick={() => {
             if (mode === 'draw' && !session) setDraw(true)
             else onStart(mode)
           }}>
-            <span className={'icon-tile ' + style}><Icon size={23} /></span>
+            <span className="icon-tile"><Icon size={23} /></span>
             <strong>{modes[mode]}</strong>
             <small>{session ? '继续第 ' + (session.position + 1) + ' 题 · 共 ' + session.order.length + ' 题' : detail}</small>
             <ArrowRight size={18} className="mode-arrow" />
           </button>
         })}
       </div>
+      {topics.length > 0 && <section className="panel question-list type-practice">
+        <div className="panel-heading"><h2>题型专项</h2></div>
+        <div className="type-practice-options">{topics.map(({ kind, size, session }) =>
+          <button key={kind} className="button secondary" onClick={() => onStart('ordered', undefined, kind)}>
+            {kinds[kind]}<small>{session ? `继续第 ${session.position + 1} 题` : `${size} 题`}</small><ArrowRight size={15} />
+          </button>)}</div>
+      </section>}
       <section className="panel question-list">
         <div className="panel-heading"><h2>题目列表</h2><span className="muted">{bank.questions.length} 道</span></div>
         {bank.questions.slice(0, limit).map((question, index) =>
@@ -151,18 +158,37 @@ export function BankScreen({ bank, study, onBack, onStart, onDelete, onEdit }: {
   )
 }
 
-export function CollectionScreen({ type, entries, resumable, onStart }: {
-  type: keyof typeof collectionInfo; entries: { bank: Bank; question: Question }[]; resumable: boolean; onStart: () => void
+export function CollectionScreen({ type, entries, banks, resumable, onStart }: {
+  type: keyof typeof collectionInfo; entries: { bank: Bank; question: Question }[]; banks: Bank[]
+  resumable: (bankId: string | null) => boolean; onStart: (bank?: Bank) => void
 }) {
   const info = collectionInfo[type]
+  const groups = new Map<string, Question[]>()
+  for (const { bank, question } of entries) {
+    if (groups.has(bank.id)) groups.get(bank.id)?.push(question)
+    else groups.set(bank.id, [question])
+  }
+  const wrongBanks = banks.filter(bank => groups.has(bank.id) || resumable(bank.id))
   return (
     <>
       <div className="page-heading"><div><h1>{info.label}</h1><p>{entries.length} 道题 · {info.detail}</p></div>
-        {(entries.length > 0 || resumable) && <button className="button primary" onClick={onStart}>
-          <Play size={17} />{resumable ? '继续练习' : '开始练习'}
+        {(entries.length > 0 || resumable(null)) && <button className="button primary" onClick={() => onStart()}>
+          <Play size={17} />{resumable(null) ? '继续全部' : type === 'wrong' ? '练习全部错题' : '开始练习'}
         </button>}
       </div>
-      {entries.length
+      {type === 'wrong' ? (wrongBanks.length ? <div className="wrong-groups">{wrongBanks.map(bank => {
+        const questions = groups.get(bank.id) ?? []
+        return <section className="panel question-list review-list" key={bank.id}>
+          <div className="panel-heading"><div className="bank-title"><BankIcon source={bank.source} />
+            <div><h2>{bank.name}</h2><p className="muted">{questions.length} 道错题</p></div>
+          </div><button className="button secondary" onClick={() => onStart(bank)}>
+            <Play size={16} />{resumable(bank.id) ? '继续练习' : '练习本库'}</button></div>
+          {questions.map((question, index) => <div key={question.id} className="bank-row">
+            <span className="number-tile">{index + 1}</span>
+            <span className="row-copy"><strong>{question.prompt}</strong><small>{kinds[question.kind]}</small></span>
+          </div>)}
+        </section>
+      })}</div> : <EmptyState title={info.empty} />) : entries.length
         ? <section className="panel question-list review-list">{entries.map(({ bank, question }, index) =>
           <div key={question.id} className="bank-row">
             <span className="number-tile">{index + 1}</span>

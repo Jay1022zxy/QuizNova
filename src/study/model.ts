@@ -36,6 +36,18 @@ export interface Session {
   finished: boolean
   updatedAt: number
   retrying?: boolean
+  kind?: QuestionKind
+  parked?: Record<string, PendingAnswer>
+}
+
+export interface PendingAnswer {
+  draft: string[]
+  retrying?: boolean
+}
+
+export interface AiExplanation {
+  text: string
+  cost: number | null
 }
 
 export interface Attempt {
@@ -53,6 +65,7 @@ export interface StudyData {
   attempts: Attempt[]
   favorites: string[]
   notes: Record<string, string>
+  aiExplanations: Record<string, AiExplanation>
 }
 
 export const kinds: Record<QuestionKind, string> = {
@@ -82,11 +95,11 @@ function shuffle(ids: string[]) {
   return order
 }
 
-export function createSession(ids: string[], mode: PracticeMode, bankId: string | null, count = ids.length): Session {
+export function createSession(ids: string[], mode: PracticeMode, bankId: string | null, count = ids.length, kind?: QuestionKind): Session {
   const order = mode === 'ordered' ? [...ids] : shuffle(ids)
   return {
     id: makeId(), bankId, mode, order: order.slice(0, count), position: 0,
-    draft: [], finished: false, updatedAt: Date.now(),
+    draft: [], finished: false, updatedAt: Date.now(), ...(kind && { kind }),
   }
 }
 
@@ -97,7 +110,22 @@ export function replaceSession(data: StudyData, session: Session): StudyData {
 export function sessionResults(session: Session, attempts: Attempt[]) {
   const latest = new Map(attempts.filter(attempt => attempt.sessionId === session.id).map(attempt => [attempt.questionId, attempt]))
   if (session.retrying) latest.delete(session.order[session.position])
+  for (const [id, answer] of Object.entries(session.parked ?? {})) {
+    if (answer.retrying) latest.delete(id)
+  }
   return [...latest.values()]
+}
+
+export function moveSession(session: Session, position: number): Session {
+  if (session.position === position || position < 0 || position >= session.order.length) return session
+  const parked = { ...session.parked }
+  if (session.draft.some(value => value.length) || session.retrying) {
+    parked[session.order[session.position]] = { draft: session.draft, retrying: session.retrying }
+  }
+  const next = session.order[position]
+  const pending = parked[next]
+  delete parked[next]
+  return { ...session, parked, position, draft: pending?.draft ?? [], retrying: pending?.retrying, updatedAt: Date.now() }
 }
 
 export function grade(question: Question, response: string[]): Outcome {
@@ -111,20 +139,24 @@ export function editBankQuestion(data: StudyData, bankId: string, edited: Questi
   if (!original) return data
   const banks = data.banks.map(bank => bank.id === bankId
     ? { ...bank, questions: bank.questions.map(question => question.id === edited.id ? edited : question) } : bank)
+  const aiExplanations = { ...data.aiExplanations }
+  delete aiExplanations[edited.id]
+  const sameKind = original.kind === edited.kind
+  const choiceKeys = new Set(edited.choices.map(choice => choice.key))
+  const validDraft = (draft: string[]) => !sameKind ? [] : edited.kind === 'text' ? draft : draft.filter(key => choiceKeys.has(key))
   const open = new Set(data.sessions
     .filter(session => !session.finished && session.order[session.position] === edited.id)
     .map(session => session.id))
-  if (!open.size) return { ...data, banks }
 
   const latest = new Map(data.attempts
     .filter(attempt => attempt.questionId === edited.id && open.has(attempt.sessionId))
     .map(attempt => [attempt.sessionId, attempt]))
-  const choiceKeys = new Set(edited.choices.map(choice => choice.key))
   const outcomes = new Map<Attempt, Outcome>()
   const sessions = data.sessions.map(session => {
+    const pending = session.parked?.[edited.id]
+    if (pending) return { ...session, parked: { ...session.parked, [edited.id]: { ...pending, draft: validDraft(pending.draft) } } }
     if (!open.has(session.id)) return session
-    const sameKind = original.kind === edited.kind
-    const draft = !sameKind ? [] : edited.kind === 'text' ? session.draft : session.draft.filter(key => choiceKeys.has(key))
+    const draft = validDraft(session.draft)
     const attempt = latest.get(session.id)
     if (!attempt || session.retrying) return { ...session, draft }
 
@@ -141,7 +173,7 @@ export function editBankQuestion(data: StudyData, bankId: string, edited: Questi
     const outcome = outcomes.get(attempt)
     return outcome ? { ...attempt, outcome } : attempt
   }) : data.attempts
-  return { ...data, banks, sessions, attempts }
+  return { ...data, banks, sessions, attempts, aiExplanations }
 }
 
 export function getWrongIds(attempts: Attempt[]) {

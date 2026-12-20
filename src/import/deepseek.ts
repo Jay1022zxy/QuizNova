@@ -1,5 +1,6 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { deserializeBank } from '../study/bankFile'
+import type { AiExplanation, Question } from '../study/model'
 
 const endpoint = 'https://api.deepseek.com/chat/completions'
 const instructions = [
@@ -13,31 +14,40 @@ const instructions = [
 ].join('\n')
 
 interface Completion {
+  created?: number
+  usage?: {
+    prompt_tokens: number
+    completion_tokens: number
+    prompt_cache_hit_tokens?: number
+    prompt_cache_miss_tokens?: number
+    prompt_tokens_details?: { cached_tokens?: number }
+  }
   choices?: { finish_reason?: string; message?: { content?: string | null } }[]
 }
 
-export async function parseWithDeepSeek(text: string, key: string) {
+async function complete(text: string, key: string, prompt: string, importing: boolean) {
   if (!key.trim()) throw new Error('请先填写 DeepSeek API Key。')
   const data = {
     model: 'deepseek-flash',
     thinking: { type: 'disabled' },
-    response_format: { type: 'json_object' },
-    max_tokens: 32768,
+    ...(importing && { response_format: { type: 'json_object' } }),
+    max_tokens: importing ? 32768 : 1200,
     messages: [
-      { role: 'system', content: instructions },
+      { role: 'system', content: prompt },
       { role: 'user', content: text },
     ],
   }
   const headers = { Authorization: 'Bearer ' + key.trim(), 'Content-Type': 'application/json' }
   let status: number
   let result: Completion | undefined
+  const timeout = importing ? 420000 : 60000
   try {
     if (Capacitor.isNativePlatform()) {
-      const response = await CapacitorHttp.post({ url: endpoint, headers, data, responseType: 'json', connectTimeout: 15000, readTimeout: 420000 })
+      const response = await CapacitorHttp.post({ url: endpoint, headers, data, responseType: 'json', connectTimeout: 15000, readTimeout: timeout })
       status = response.status
       result = response.data
     } else {
-      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(data), signal: AbortSignal.timeout(420000) })
+      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(data), signal: AbortSignal.timeout(timeout) })
       status = response.status
       if (response.ok) result = await response.json()
     }
@@ -47,15 +57,39 @@ export async function parseWithDeepSeek(text: string, key: string) {
   if (status === 401 || status === 403) throw new Error('DeepSeek 未接受这个 API Key，请检查后重试。')
   if (status === 402) throw new Error('DeepSeek 账户余额不足。')
   if (status === 429) throw new Error('DeepSeek 请求过于频繁，请稍后重试。')
-  if (status === 400 || status === 413) throw new Error('DeepSeek 未能处理这份文档，可按章节拆分后再试。')
-  if (status < 200 || status >= 300) throw new Error('DeepSeek 服务暂时不可用，可以稍后重试或切换本地解析。')
+  if (status === 400 || status === 413) throw new Error(importing ? 'DeepSeek 未能处理这份文档，可按章节拆分后再试。' : 'DeepSeek 未能处理这道题。')
+  if (status < 200 || status >= 300) throw new Error('DeepSeek 服务暂时不可用，可以稍后重试。')
   const choice = result?.choices?.[0]
-  if (choice?.finish_reason === 'length') throw new Error('DeepSeek 回复未完成，请按章节拆分文档后再导入。')
+  if (importing && choice?.finish_reason === 'length') throw new Error('DeepSeek 回复未完成，请按章节拆分文档后再导入。')
   const content = choice?.message?.content?.trim()
-  if (!content) throw new Error('DeepSeek 未返回题目，请重试或切换本地解析。')
+  if (!content) throw new Error('DeepSeek 没有返回可用的回复。')
+  return { content, usage: result?.usage, created: result?.created }
+}
+
+export async function parseWithDeepSeek(text: string, key: string) {
+  const { content } = await complete(text, key, instructions, true)
   try {
     return deserializeBank(content).questions
   } catch {
     throw new Error('DeepSeek 没有返回可导入的题库，请重试或使用本地解析。')
   }
+}
+
+function estimateCost(usage: Completion['usage'], created?: number) {
+  if (!usage || !Number.isFinite(usage.prompt_tokens) || !Number.isFinite(usage.completion_tokens)) return null
+  const hit = usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0
+  const miss = usage.prompt_cache_miss_tokens ?? Math.max(0, usage.prompt_tokens - hit)
+  const china = new Date((created === undefined ? Date.now() : created * 1000) + 8 * 3600000)
+  const hour = china.getUTCHours()
+  const day = china.getUTCDay()
+  const peak = day >= 1 && day <= 5 && ((hour >= 9 && hour < 12) || (hour >= 14 && hour < 18))
+  return (hit * 0.02 + miss + usage.completion_tokens * 4) * (peak ? 2 : 1) / 1000000
+}
+
+export async function explainWithDeepSeek(question: Question, key: string, response?: string[]): Promise<AiExplanation> {
+  const { prompt, kind, choices, answer, explanation } = question
+  const input = JSON.stringify({ prompt, kind, choices, answer, explanation, response })
+  const instructions = '用清楚、简洁的中文讲解这道题。结合题目、选项和题库参考答案给出解题思路。若资料不足或参考答案有疑问，明确说明。用普通段落输出。'
+  const result = await complete(input, key, instructions, false)
+  return { text: result.content, cost: estimateCost(result.usage, result.created) }
 }

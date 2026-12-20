@@ -1,6 +1,6 @@
 import type { Attempt, Bank, DraftQuestion, Session, StudyData } from './model'
 
-export type StudyRecords = Omit<StudyData, 'banks'>
+export type StudyRecords = Pick<StudyData, 'sessions' | 'attempts' | 'favorites' | 'notes'>
 
 interface BankRecords {
   questionIds: string[]
@@ -86,15 +86,23 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
   })
   const sessions = value.sessions.map((session: unknown) => {
     if (!isRecord(session)) throw new Error(invalid)
-    const { id, mode, order, position, draft, finished, updatedAt, retrying } = session
-    if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw') ||
+    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked } = session
+    if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw' && mode !== 'wrong') ||
         !strings(order) || new Set(order).size !== order.length || !order.every(id => ids.has(id)) ||
         typeof position !== 'number' || !Number.isInteger(position) || position < 0 || position >= order.length ||
         !strings(draft) || typeof finished !== 'boolean' || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) ||
-        (retrying !== undefined && typeof retrying !== 'boolean')) {
+        (retrying !== undefined && typeof retrying !== 'boolean') ||
+        (kind !== undefined && kind !== 'single' && kind !== 'multiple' && kind !== 'boolean' && kind !== 'text') ||
+        (parked !== undefined && !isRecord(parked))) {
       throw new Error(invalid)
     }
-    return { id, mode, order, position, draft, finished, updatedAt, ...(retrying && { retrying }) } satisfies Omit<Session, 'bankId'>
+    const pending = parked && Object.fromEntries(Object.entries(parked).map(([questionId, answer]) => {
+      if (!order.includes(questionId) || questionId === order[position] || !isRecord(answer) || !strings(answer.draft) ||
+          (answer.retrying !== undefined && typeof answer.retrying !== 'boolean')) throw new Error(invalid)
+      return [questionId, { draft: answer.draft, retrying: answer.retrying }] as const
+    }))
+    return { id, mode, order, position, draft, finished, updatedAt, ...(retrying && { retrying }),
+      ...(kind && { kind }), ...(pending && { parked: pending }) } satisfies Omit<Session, 'bankId'>
   })
   const attempts = value.attempts.map((attempt: unknown) => {
     if (!isRecord(attempt)) throw new Error(invalid)
@@ -144,15 +152,22 @@ export function restoreBankRecords(
   const sessions = records.sessions.flatMap(session => {
     const order = mapped(session.order)
     if (!order.length) return []
-    const position = mapped(session.order.slice(0, session.position)).length
+    const offset = mapped(session.order.slice(0, session.position)).length
+    const position = Math.min(offset, order.length - 1)
     const sameQuestion = questionIds.has(session.order[session.position])
+    const parked = session.parked && Object.fromEntries(Object.entries(session.parked).flatMap(([oldId, answer]) => {
+      const id = questionIds.get(oldId)
+      return id === undefined ? [] : [[id, answer] as const]
+    }))
+    const pending = parked?.[order[position]]
+    if (parked) delete parked[order[position]]
     return [{
       ...session,
       id: sessionId(session.id), bankId, order,
-      position: Math.min(position, order.length - 1),
-      finished: session.finished || position === order.length,
-      draft: sameQuestion ? session.draft : [],
-      ...(session.retrying && !sameQuestion && { retrying: false }),
+      position, finished: session.finished || offset === order.length,
+      draft: sameQuestion ? session.draft : pending?.draft ?? [],
+      ...(!sameQuestion && (session.retrying || pending?.retrying) && { retrying: Boolean(pending?.retrying) }),
+      ...(parked && { parked }),
     }]
   })
   const attempts = records.attempts.flatMap(attempt => {

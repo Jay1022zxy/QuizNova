@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deserializeBank, restoreBankRecords, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
+import { moveSession, sessionResults } from '../src/study/model.ts'
 import type { Bank } from '../src/study/model'
 
 const bank: Bank = {
@@ -77,6 +78,20 @@ test('带记录的题库可续做进行中的重做', () => {
   const restored = restoreBankRecords(backup.records, 'copy', new Map([['q2', 'new2']]), () => 'copy-round')
   assert.equal(restored.sessions[0].retrying, true)
   assert.equal(restored.attempts[0].outcome, 'correct')
+})
+
+test('从总览跳走时保存各题草稿和重做状态，导出后可恢复', () => {
+  const first = { ...study.sessions[0], mode: 'wrong' as const, kind: 'text' as const, position: 0, retrying: true, draft: ['第二题重做草稿'] }
+  const moved = moveSession(first, 1)
+  assert.deepEqual(sessionResults(moved, study.attempts), [])
+  const backup = deserializeBank(serializeBank(bank, { ...study, sessions: [moved] }))
+  assert.ok(backup.records)
+  const restored = restoreBankRecords(backup.records, 'copy', new Map([['q1', 'new1'], ['q2', 'new2'], ['q3', 'new3']]), () => 'copy-round')
+  const returned = moveSession(restored.sessions[0], 0)
+  assert.equal(returned.mode, 'wrong')
+  assert.equal(returned.kind, 'text')
+  assert.equal(returned.retrying, true)
+  assert.deepEqual(returned.draft, ['第二题重做草稿'])
 })
 
 test('旧版空白题库仍可导入，损坏的练习记录不会串到其他题', () => {

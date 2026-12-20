@@ -23,7 +23,7 @@ export function EmptyState({ title, detail, action }: { title: string; detail?: 
 }
 
 export function BankIcon({ source }: { source: Bank['source'] }) {
-  return <span className={'icon-tile file-' + source}>
+  return <span className="icon-tile">
     {source === 'sample' ? <BookCopy size={21} /> : <FileText size={21} />}
   </span>
 }
@@ -40,7 +40,7 @@ export function BankRow({ bank, onOpen }: { bank: Bank; onOpen: () => void }) {
 }
 
 export const collectionInfo = {
-  wrong: { label: '错题本', icon: CircleHelp, className: 'coral', empty: '还没有错题', detail: '答错的题会自动收录，答对后移出。' },
+  wrong: { label: '错题本', icon: CircleHelp, className: 'mistake', empty: '还没有错题', detail: '答错的题会自动收录，答对后移出。' },
   favorite: { label: '收藏夹', icon: Star, className: 'amber', empty: '还没有收藏', detail: '练习时点星标，想复习的题就会出现在这里。' },
 }
 

@@ -8,6 +8,8 @@ import { kinds, makeId, type Bank, type DraftQuestion } from '../study/model'
 import { cleanQuestion, QuestionEditor, questionValid } from './QuestionEditor'
 
 const initialLimit = 30
+const formatExample = '1. 二输入与门何时输出 1？\nA. 两个输入都为 0\nB. 两个输入都为 1\n答案：B\n解析：两个输入均为 1 时，与门输出 1。'
+const formatPrompt = '请按示例整理题库。每题单独编号，选项分行，答案和解析紧跟题目。保留原文，缺失的答案或解析留空。\n\n' + formatExample
 
 export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
   onBack: () => void; onImport: (bank: Bank, records?: StudyRecords) => void; apiKey: string; onKeyChange: (value: string) => void
@@ -134,7 +136,8 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
         <details className="panel import-format">
           <summary>查看推荐排版</summary>
           <p>每题用数字编号，选项用 A、B、C 等标记。答案和解析可以紧跟每题，也可以放在文末并注明题号。</p>
-          <pre>{'1. 二输入与门何时输出 1？\nA. 两个输入都为 0\nB. 两个输入都为 1\n答案：B\n解析：两个输入均为 1 时，与门输出 1。'}</pre>
+          <p>本地识别不准时，可以请 AI 按推荐格式整理，再保存在 Word 或 PDF 中导入。</p>
+          <pre>{formatPrompt}</pre>
         </details>
       </> : <>
         <section className="panel import-details">
@@ -144,6 +147,11 @@ export function ImportScreen({ onBack, onImport, apiKey, onKeyChange }: {
           <label className="field">题库名称<input value={name} onChange={event => setName(event.target.value)} /></label>
           <p className="muted" role="status">识别到 {rows.length} 道题{missing ? ' · ' + missing + ' 道待补答案' : ''}{invalid ? ' · ' + invalid + ' 道题干或选项待补全' : ''}</p>
           {records && <p className="muted">保存时会新建题库，并恢复文件中的练习记录和笔记。</p>}
+          {document.type !== 'tijing' && method === 'local' && <details className="format-help">
+            <summary>识别不准？查看推荐格式</summary>
+            <p className="muted">可以请 AI 按下面的格式整理，再把结果粘贴到「调整提取文字」中重新识别。</p>
+            <pre className="format-prompt">{formatPrompt}</pre>
+          </details>}
           {document.type !== 'tijing' && <details className="raw-editor" open={!rows.length || undefined}>
             <summary>调整提取文字</summary>
             {!rows.length && <p>给每道题加上编号，再识别一次。</p>}

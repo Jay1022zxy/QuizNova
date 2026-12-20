@@ -11,12 +11,12 @@ interface Entry {
   field: Field
 }
 
-const kindNames = /单项选择题|单选题|不定项选择题|多项选择题|多选题|判断题|填空题|简答题|问答题|解答题|计算题|选择题/
-const numberStart = /^(?:(?:Question|Q|题目)\s*)?(?:第\s*)?(\d{1,4})\s*(?:[.．](?!\d)|[、)）:：]|题\s*[\s.．、:：]*)\s*(.*)$/i
+const kindNames = /单项选择题|单选题|不定项选择题|多项选择题|多选题|判断题|填空题|简答题|问答题|解答题|计算题|术语翻译|英文释义配对|选择题/
+const numberStart = /^(?:(?:Question|Q|题目)\s*)?(?:第\s*)?(\d{1,4})\s*(?:[.．](?:(?!\d)|(?=\d{1,4}\s*(?:年|世纪))|\d{1,3}[.．](?=[\u3400-\u9fff]))|[、)）:：]|题\s*[\s.．、:：]*)\s*(.*)$/i
 const spacedNumber = /^(\d{1,4})\s+(\D.*)$|^(0\d{1,3})$/
 const unitStart = /^Unit\s*\d+\s*[\u3400-\u9fff]+(?:\s+|(?=[A-Z])|$)(.*)$/i
 const markup = /[【\[]\s*(答案解析|参考答案|正确答案|参考解答|标准答案|答案|解析|讲解|解答|详解|Answer|Explanation)\s*[】\]]\s*[:：]?|(?:答案解析|参考答案|正确答案|参考解答|标准答案|答案|解析|讲解|解答|详解|Answer|Explanation)\s*[:：]|(?:^|(?<=\s))(参考答案|正确答案|标准答案|答案|解析|讲解|详解)(?=\s|$)\s*/gi
-const choices = /(^|[\s;；]|(?<=[\u3400-\u9fff]))(?:[(（]([A-H])[)）]|([A-H])\s*[.．、)）:：])\s*/gi
+const choices = /(^|[\s;；]|(?<=[\u3400-\u9fff。！？：]))(?:[(（]([A-H])[)）]|([A-H])\s*[.．、)）:：])\s*/gi
 const answerInStem = /[（(]\s*([A-H](?:[\s、,，]*[A-H])*|√|×|正确|错误|对|错)\s*[）)]/i
 
 function kindFor(label: string): QuestionKind {
@@ -27,7 +27,7 @@ function kindFor(label: string): QuestionKind {
 
 function heading(line: string) {
   const title = line
-    .replace(/^(?:#{1,6}\s*|[一二三四五六七八九十\d]+[、.．]\s*)/, '')
+    .replace(/^(?:#{1,6}\s*|[一二三四五六七八九十\d]+[、.．]\s*|[一二三四五六七八九十]+\s+)/, '')
     .replace(/\s*[（(][^）)]*[）)]\s*$/, '')
     .replace(/[:：]\s*$/, '').replace(/^[【\[]|[】\]]$/g, '').trim()
   if (/^(?:(?:参考|正确|标准)?答案(?:[及与和、]?解析)?|参考解答|Answer\s*Key|Answers)$/i.test(title)) {
@@ -41,7 +41,7 @@ function numbered(line: string, kind?: QuestionKind) {
   const match = line.match(numberStart)
   const spaced = match ? null : line.match(spacedNumber)
   const number = match?.[1] ?? spaced?.[1] ?? spaced?.[3]
-  if (!number) return
+  if (!number || Number(number) === 0) return
   const rawStem = match?.[2] ?? spaced?.[2] ?? ''
   const stem = rawStem.match(unitStart)?.[1] ?? rawStem
   const stemType = stem.match(new RegExp('^[【\\[(（]\\s*(' + kindNames.source + ')\\s*[】\\])）]\\s*'))
@@ -49,6 +49,7 @@ function numbered(line: string, kind?: QuestionKind) {
     number: String(Number(number)),
     kind: stemType ? kindFor(stemType[1]) : kind,
     text: stemType ? stem.slice(stemType[0].length) : stem,
+    spaced: !match,
   }
 }
 
@@ -83,7 +84,8 @@ function extractChoices(lines: string[]) {
   const prompt: string[] = []
   const options: Choice[] = []
   let option: Choice | undefined
-  for (const line of lines) {
+  for (const [index, raw] of lines.entries()) {
+    const line = index > 0 ? raw.replace(/^([A-H])(?=[\u3400-\u9fff])/, '$1. ') : raw
     const marks = [...line.matchAll(choices)]
     const prefix = line.slice(0, marks[0]?.index ?? line.length).trim()
     if (prefix) {
@@ -104,7 +106,7 @@ function extractChoices(lines: string[]) {
 }
 
 function truthKey(value: string) {
-  const annotation = value.trim().match(/^([TF])\s*[（(]\s*(?:正确|错误|对|错)\s*[）)]$/i)
+  const annotation = value.trim().match(/^([TF])\s*[（(]/i)
   const token = annotation?.[1] ?? value.trim().replace(/^[（(【\[]|[）)】\].。]$/g, '').trim()
   if (/^(?:√|✓|✔|正确|对|是|true|t)$/i.test(token)) return 'T'
   if (/^(?:×|✗|✘|错误|错|否|false|f|x)$/i.test(token)) return 'F'
@@ -114,28 +116,38 @@ function choiceKeys(value: string, options: Choice[]) {
   const token = value.trim().toUpperCase()
     .replace(/^[（(【\[]\s*|\s*[）)】\]]$/g, '')
   const exact = token.match(/^[A-H](?:[\s、,，/]*[A-H])*[.。]?$/)
-  const letters = exact ? exact[0].match(/[A-H]/g) : token.match(/^([A-H])[.．、:：)）]\s*\S/)?.slice(1)
+  const letters = exact ? exact[0].match(/[A-H]/g) : token.match(/^([A-H])\s*[.．、:：)）·(（]\s*\S/)?.slice(1)
   return letters?.every(key => options.some(option => option.key === key)) ? [...new Set(letters)] : []
 }
 
-function toQuestion(entry: Entry, appendix?: Entry): DraftQuestion | undefined {
-  let { prompt, options } = extractChoices(entry.body)
-  let rawAnswer = entry.answer.join('\n')
-  if (entry.body.length) {
-    const first = entry.body[0]
-    const inline = first.match(new RegExp('^' + answerInStem.source + '|(?<![a-z0-9_])' + answerInStem.source + '\\s*[.。]?\\s*$', 'i'))
-    if (inline) {
-      const index = inline.index ?? 0
-      const stem = first.slice(0, index) + first.slice(index + inline[0].length)
-      const extracted = extractChoices([stem.trim(), ...entry.body.slice(1)])
-      if (extracted.options.length || entry.kind === 'boolean' || truthKey(inline[1] ?? inline[2])) {
-        rawAnswer ||= inline[1] ?? inline[2]
-        prompt = extracted.prompt
-        options = extracted.options
-      }
+function extractInlineAnswer(entry: Entry) {
+  if (entry.kind === 'text') return
+  const groupedChoice = entry.kind === 'single' || entry.kind === 'multiple'
+  const optionIndex = entry.body.findIndex((line, index) => index > 0 && /^[A-H]\s*[.．、)）:：]/i.test(line))
+  const stems = optionIndex < 0 ? entry.body : entry.body.slice(0, optionIndex)
+  for (const [index, stem] of stems.entries()) {
+    for (const match of stem.matchAll(new RegExp(answerInStem.source, 'gi'))) {
+      const before = stem.slice(0, match.index).trimEnd()
+      const after = stem.slice(match.index + match[0].length).trimStart()
+      const atEdge = !before || /^(?:[.。?!？！]\s*)?$/.test(after)
+      if (!atEdge && !groupedChoice) continue
+      if (/[a-z0-9_]/i.test(stem[match.index - 1] ?? '') && match[0].startsWith('(') && !/\s/.test(match[0])) continue
+      const text = atEdge ? before + after : before + '（　）' + after
+      const extracted = extractChoices(entry.body.map((line, at) => at === index ? text : line))
+      const answer = match[1]
+      const valid = entry.kind === 'boolean' || !extracted.options.length
+        ? Boolean(truthKey(answer))
+        : choiceKeys(answer, extracted.options).length > 0
+      if (valid) return { ...extracted, answer }
     }
   }
-  rawAnswer ||= appendix?.answer.join('\n') ?? ''
+}
+
+function toQuestion(entry: Entry, appendix?: Entry): DraftQuestion | undefined {
+  const explicit = entry.answer.join('\n')
+  const inline = explicit ? undefined : extractInlineAnswer(entry)
+  const { prompt, options } = inline ?? extractChoices(entry.body)
+  const rawAnswer = explicit || inline?.answer || appendix?.answer.join('\n') || ''
   if (!prompt.trim()) return
 
   let kind = entry.kind
@@ -144,7 +156,6 @@ function toQuestion(entry: Entry, appendix?: Entry): DraftQuestion | undefined {
     kind = 'boolean'
     const choice = options.find(option => option.key === rawAnswer.trim().toUpperCase())
     const truth = truthKey(rawAnswer) ?? (choice ? truthKey(choice.text) : undefined)
-    options = [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }]
     answer = truth ? [truth] : []
   } else if (options.length) {
     const keys = choiceKeys(rawAnswer, options)
@@ -156,7 +167,7 @@ function toQuestion(entry: Entry, appendix?: Entry): DraftQuestion | undefined {
   }
 
   return {
-    prompt: prompt.trim(), kind, choices: options, answer,
+    prompt: prompt.trim(), kind, choices: kind === 'boolean' ? [{ key: 'T', text: '正确' }, { key: 'F', text: '错误' }] : options, answer,
     explanation: (entry.explanation.length ? entry.explanation : appendix?.explanation)?.join('\n') ?? '',
   }
 }
@@ -174,6 +185,17 @@ export function parseQuestions(text: string): DraftQuestion[] {
     .filter(line => line && !/^(?:第\s*\d+\s*页(?:[ /，,]*共\s*\d+\s*页)?|[-–—]\s*\d+\s*[-–—])$/.test(line))
 
   for (const [index, line] of lines.entries()) {
+    if (/^(?:查证资料|参考资料|参考文献|References)\s*$/i.test(line) && questions.length) break
+    if (kind === 'text' && /^第\s*\d+\s*组/.test(line)) {
+      current = undefined
+      continue
+    }
+    if (/^(?:第\s*[一二三四五六七八九十\d]+\s*章|导论(?:\s|$))/.test(line)) {
+      current = undefined
+      kind = undefined
+      appendix = false
+      continue
+    }
     const title = heading(line)
     if (title) {
       const next = lines[index + 1] ?? ''
@@ -201,7 +223,25 @@ export function parseQuestions(text: string): DraftQuestion[] {
     }
 
     const unit = appendix ? null : line.match(unitStart)
-    const start = unit ? { number: '@' + index, kind: undefined, text: unit[1] } : numbered(line, kind)
+    if (unit && !unit[1]) {
+      current = undefined
+      continue
+    }
+    if (unit && current && !current.body.length && !current.answer.length) {
+      appendLine(current, unit[1])
+      continue
+    }
+    const start = unit ? { number: '@' + index, kind, text: unit[1], spaced: false } : numbered(line, kind)
+    if (start && !start.text && current?.field === 'body' && current.body.length &&
+        /^[1-9]\d*[.．]$/.test(line) && Number(start.number) !== Number(current.number) + 1) {
+      appendLine(current, line)
+      continue
+    }
+    if (start?.spaced && current && current.field !== 'body' &&
+        !/^0\d/.test(line) && Number(start.number) !== Number(current.number) + 1) {
+      appendLine(current, line)
+      continue
+    }
     if (start) {
       current = entryFor(start.number, start.kind)
       if (appendix) current.field = 'answer'
