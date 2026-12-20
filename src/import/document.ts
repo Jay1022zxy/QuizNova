@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import type { Bank } from '../study/model'
 import { readTijingFile } from '../study/bankFile'
 import { joinPdfPages, readPageText, type PdfPageText } from './pdfLayout'
@@ -14,10 +15,13 @@ function fileType(file: File): DocumentType {
 }
 
 async function readPdf(bytes: ArrayBuffer, onProgress: (text: string) => void) {
-  const [pdfjs, worker] = await Promise.all([
+  const [pdfjs, worker] = await (Capacitor.getPlatform() === 'ios' ? Promise.all([
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
+  ]) : Promise.all([
     import('pdfjs-dist'),
     import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ])
+  ]))
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default
   const assets = new URL('pdfjs/', document.baseURI).href
   const task = pdfjs.getDocument({

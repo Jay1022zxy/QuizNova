@@ -1,0 +1,44 @@
+name: 题境 iOS
+
+on:
+  push:
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'ios/**'
+      - 'src/**'
+      - 'public/**'
+      - 'tests/**'
+      - 'capacitor.config.ts'
+      - 'index.html'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run ios:sync
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build
+      - name: Package simulator app
+        run: ditto -c -k --keepParent build/ios/Build/Products/Debug-iphonesimulator/App.app tijing-ios-simulator.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tijing-ios-simulator
+          path: tijing-ios-simulator.zip
+          if-no-files-found: error

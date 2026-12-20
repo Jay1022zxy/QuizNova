@@ -9,11 +9,13 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/import.test.ts tests/bankFile.test.ts",
     "preview": "vite preview --host 0.0.0.0",
-    "android:sync": "npm run build && cap sync android"
+    "android:sync": "npm run build && cap sync android",
+    "ios:sync": "npm run build && cap sync ios"
   },
   "dependencies": {
     "@capacitor/android": "^8.0.0",
     "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "^8.7.1",
     "idb-keyval": "^6.2.2",
     "lucide-react": "^0.563.0",
     "jszip": "^3.10.1",
