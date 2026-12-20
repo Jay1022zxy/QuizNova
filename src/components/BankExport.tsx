@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { Download, Share2 } from 'lucide-react'
+import { Share2, Upload } from 'lucide-react'
 import { useState } from 'react'
 import type { Bank, StudyData } from '../study/model'
 import { serializeBackup, serializeBank } from '../study/bankFile'
@@ -63,7 +63,7 @@ export function BankExport({ bank, study, onClose }: { bank?: Bank; study: Study
     </fieldset> : <p>将 {study.banks.length} 个题库及练习记录、收藏、待巩固题目和笔记保存到一个文件。可在「导入」中恢复。</p>}
     {error && <p className="notice error" role="alert">{error}</p>}
     <div className="actions">
-      <button className="button secondary" disabled={busy} onClick={() => void exportFile(false)}><Download size={17} />保存文件</button>
+      <button className="button secondary" disabled={busy} onClick={() => void exportFile(false)}><Upload size={17} />保存文件</button>
       {canShare && <button className="button primary" disabled={busy} onClick={() => void exportFile(true)}><Share2 size={17} />发送文件</button>}
     </div>
   </Dialog>

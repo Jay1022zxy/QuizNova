@@ -12,11 +12,12 @@ export interface Preferences {
   apiKey: string
   autoNext: boolean
   delayMs: number
+  slideQuestions: boolean
 }
 
 const defaults: Preferences = {
   theme: 'system', accent: 'pine', font: 'system', fontSize: 'normal',
-  apiKey: '', autoNext: true, delayMs: 0,
+  apiKey: '', autoNext: true, delayMs: 0, slideQuestions: true,
 }
 
 function loadPreferences(): Preferences {

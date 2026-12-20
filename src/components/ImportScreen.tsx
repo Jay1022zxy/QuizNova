@@ -1,19 +1,20 @@
-import { ArrowLeft, Check, ChevronDown, CloudUpload, FileText, LoaderCircle, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, CloudDownload, FileText, LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { readDocument } from '../import/document'
 import { parseWithDeepSeek } from '../import/deepseek'
 import { parseQuestions } from '../import/parse'
 import { restoreBackup, restoreBankRecords, type StudyRecords } from '../study/bankFile'
-import { kinds, makeId, type Bank, type DraftQuestion, type StudyData } from '../study/model'
+import { kinds, makeId, summarizeApiCosts, type Bank, type DraftQuestion, type StudyData } from '../study/model'
 import { cleanQuestion, QuestionEditor, questionValid } from './QuestionEditor'
 
 const initialLimit = 30
 const formatExample = '第一章 数字逻辑\n一、单选题\n1. 二输入与门何时输出 1？\nA. 两个输入都为 0\nB. 两个输入都为 1\n答案：B\n解析：两个输入均为 1 时，与门输出 1。'
 const formatPrompt = '请按示例整理题库。保留原有章节和题型标题，每题单独编号，选项分行，答案和解析紧跟题目。缺失的答案或解析留空。\n\n' + formatExample
 
-export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange }: {
+export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange, onApiCost }: {
   onBack: () => void; onImport: (bank: Bank, records?: StudyRecords) => void; onRestore: (data: StudyData) => void
   apiKey: string; onKeyChange: (value: string) => void
+  onApiCost: (cost: number | null) => void
 }) {
   const picker = useRef<HTMLInputElement>(null)
   const [document, setDocument] = useState<Awaited<ReturnType<typeof readDocument>>>()
@@ -26,6 +27,7 @@ export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange 
   const [problem, setProblem] = useState('')
   const [dragging, setDragging] = useState(false)
   const [method, setMethod] = useState<'local' | 'deepseek'>('local')
+  const [apiCosts, setApiCosts] = useState<(number | null)[]>([])
   const [filter, setFilter] = useState<'all' | 'issues' | 'missing' | 'invalid' | 'duplicate'>('all')
 
   function preview(questions: DraftQuestion[], originalIds?: string[]) {
@@ -41,7 +43,10 @@ export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange 
       preview(parseQuestions(text))
     } else {
       setProgress('DeepSeek 正在提取题目与解析…')
-      preview(await parseWithDeepSeek(text, apiKey))
+      preview(await parseWithDeepSeek(text, apiKey, cost => {
+        setApiCosts(current => [...current, cost])
+        onApiCost(cost)
+      }))
     }
   }
 
@@ -55,6 +60,7 @@ export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange 
 
   async function load(file: File) {
     if (progress) return
+    setApiCosts([])
     setProblem('')
     setProgress('正在读取题库…')
     try {
@@ -90,6 +96,7 @@ export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange 
     return { ...row, index, duplicateKey, missing: !cleanQuestion(question).answer.length, invalid: !questionValid(question) }
   }).map(row => ({ ...row, duplicate: (groups.get(row.duplicateKey) ?? 0) > 1 }))
   const missing = reviewed.filter(row => row.missing).length
+  const costs = summarizeApiCosts(apiCosts)
   const invalid = reviewed.filter(row => row.invalid).length
   const duplicates = reviewed.filter(row => row.duplicate).length
   const issues = reviewed.filter(row => row.missing || row.invalid || row.duplicate).length
@@ -119,6 +126,8 @@ export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange 
         }} />
       {problem && <p className="notice error" role="alert">{problem}</p>}
       {progress && <p className="notice" role="status"><LoaderCircle size={18} className="spinner" />{progress}</p>}
+      {apiCosts.length > 0 && <p className="notice" role="status">本次 API 导入累计约 ¥{costs.total.toFixed(5)}
+        {costs.unpriced > 0 && ` · ${costs.unpriced} 次费用待核对`}</p>}
 
       {document?.type !== 'tijing' && document?.type !== 'backup' && <section className="panel import-method">
         <fieldset disabled={Boolean(progress)}>
@@ -147,7 +156,7 @@ export function ImportScreen({ onBack, onImport, onRestore, apiKey, onKeyChange 
             const file = event.dataTransfer.files[0]
             if (file) void load(file)
           }}>
-          <span className="icon-tile"><CloudUpload size={28} /></span>
+          <span className="icon-tile"><CloudDownload size={28} /></span>
           <h2>选择题库文件</h2>
           <p>PDF、Word（.docx）或题境题库（.json）</p>
           <button className="button primary" disabled={Boolean(progress)} onClick={() => picker.current?.click()}>选择文件</button>

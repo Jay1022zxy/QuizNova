@@ -1,4 +1,4 @@
-import type { AiExplanation, Attempt, Bank, DraftQuestion, Session, StudyData } from './model'
+import type { AiExplanation, ApiUsage, Attempt, Bank, DraftQuestion, Session, StudyData } from './model'
 
 export type StudyRecords = Pick<StudyData, 'sessions' | 'attempts' | 'favorites' | 'notes'> & Partial<Pick<StudyData, 'unsure'>>
 
@@ -53,7 +53,12 @@ export function serializeBackup(study: StudyData) {
     banks: study.banks.map(bank => ({ source: bank.source, file: bankFile(bank, study) })),
     sessions: study.sessions.filter(session => session.bankId === null).map(({ bankId: _, ...session }) => session),
     aiExplanations: study.aiExplanations,
+    apiUsage: study.apiUsage,
   }, null, 2)
+}
+
+export function usageFromCachedExplanations(explanations: Record<string, AiExplanation>): ApiUsage[] {
+  return Object.entries(explanations).map(([id, explanation]) => ({ id: `explanation:${id}`, kind: 'explanation', cost: explanation.cost }))
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -186,7 +191,15 @@ export function readTijingFile(text: string) {
   const aiExplanations = Object.fromEntries(Object.entries(isRecord(value.aiExplanations) ? value.aiExplanations : {}).flatMap(([id, item]) =>
     isRecord(item) && typeof item.text === 'string' && (item.cost === null || typeof item.cost === 'number' && Number.isFinite(item.cost))
       ? [[id, { text: item.text, cost: item.cost }] as const] : []))
-  return { type: 'backup' as const, name: '题境全量备份', banks, sessions, aiExplanations }
+  const apiUsage = value.apiUsage === undefined ? usageFromCachedExplanations(aiExplanations)
+    : Array.isArray(value.apiUsage) ? value.apiUsage.map((entry: unknown): ApiUsage => {
+      if (!isRecord(entry) || typeof entry.id !== 'string' || (entry.kind !== 'import' && entry.kind !== 'explanation') ||
+          (entry.cost !== null && (typeof entry.cost !== 'number' || !Number.isFinite(entry.cost) || entry.cost < 0))) {
+        throw new Error('备份中的 API 费用记录格式不正确。')
+      }
+      return { id: entry.id, kind: entry.kind, cost: entry.cost }
+    }) : []
+  return { type: 'backup' as const, name: '题境全量备份', banks, sessions, aiExplanations, apiUsage }
 }
 
 type Backup = Extract<ReturnType<typeof readTijingFile>, { type: 'backup' }>
@@ -194,7 +207,7 @@ type Backup = Extract<ReturnType<typeof readTijingFile>, { type: 'backup' }>
 export function restoreBackup(backup: Backup, newId: () => string): StudyData {
   const questionIds = new Map<string, string>()
   const sessionId = idMapper(newId)
-  const result: StudyData = { banks: [], sessions: [], attempts: [], favorites: [], unsure: [], notes: {}, aiExplanations: {} }
+  const result: StudyData = { banks: [], sessions: [], attempts: [], favorites: [], unsure: [], notes: {}, aiExplanations: {}, apiUsage: backup.apiUsage }
   for (const bank of backup.banks) {
     const bankId = newId()
     const ids = new Map(bank.records.questionIds.map(oldId => [oldId, newId()] as const))

@@ -1,4 +1,4 @@
-import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Flag, House, Settings, Star, Upload } from 'lucide-react'
+import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Download, Flag, House, Settings, Star } from 'lucide-react'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ImportScreen } from './components/ImportScreen'
 import { SettingsScreen } from './components/SettingsScreen'
@@ -8,8 +8,8 @@ import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from '.
 import { Brand, EmptyState, InstallButton, type BankOverviewStats } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
-  createExam, createSession, deleteBankQuestions, editBankQuestion, finishExam, getWrongIds, grade, modes, moveSession, replaceSession,
-  sameScope, saveBankExplanations, selectQuestions, sessionResults, type AiExplanation, type Bank, type ExamQuota, type PracticeMode,
+  createExam, createSession, deleteBankQuestions, editBankQuestion, finishExam, getWrongIds, grade, makeId, modes, moveSession, replaceSession,
+  sameScope, saveBankExplanations, selectQuestions, sessionResults, type AiExplanation, type ApiUsage, type Bank, type ExamQuota, type PracticeMode,
   type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
 import { useStudy } from './study/store'
@@ -36,10 +36,11 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   saveFailed: boolean; retrySave: () => void
 }) {
   const [path, setPath] = useState(readPath)
+  const [motion, setMotion] = useState<{ id: string; position: number; direction: 'next' | 'previous' }>()
   const requests = useRef(new WeakMap<Question, Promise<AiExplanation>>())
   const { preferences, changePreferences } = usePreferences()
   useEffect(() => {
-    const read = () => { setPath(readPath()); window.scrollTo(0, 0) }
+    const read = () => { setPath(readPath()); setMotion(undefined); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
   }, [])
@@ -47,6 +48,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   function go(next: string) {
     if (readPath() !== next) window.location.hash = next
     setPath(next)
+    setMotion(undefined)
     window.scrollTo(0, 0)
   }
 
@@ -58,9 +60,24 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   const bank = data.banks.find(item => item.id === id)
   const session = data.sessions.find(item => item.id === id)
   const selected = session && index.get(session.order[session.position])
+  const direction = preferences.slideQuestions && motion && session?.id === motion.id && session.position === motion.position
+    ? motion.direction : undefined
   const overviewStats = useMemo<BankOverviewStats | undefined>(() => selected && ({
     bank: selected.bank, attempts: data.attempts.filter(attempt => attempt.bankId === selected.bank.id),
   }), [selected, data.attempts])
+  const questionHistory = overviewStats?.attempts.filter(attempt => attempt.questionId === selected?.question.id) ?? []
+
+  function animateMove(from: Session, position: number) {
+    if (preferences.slideQuestions && position !== from.position) {
+      setMotion({ id: from.id, position, direction: position > from.position ? 'next' : 'previous' })
+    }
+    return moveSession(from, position)
+  }
+
+  function recordApiCost(kind: ApiUsage['kind'], cost: number | null) {
+    const entry: ApiUsage = { id: makeId(), kind, cost }
+    update(current => ({ ...current, apiUsage: [...current.apiUsage, entry] }))
+  }
   const runningExam = data.sessions.some(item => item.exam && !item.finished)
   const finishExpired = useEffectEvent(() => {
     const now = Date.now()
@@ -86,7 +103,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     }
     const collection = mode === 'wrong' ? wrong : mode === 'unsure' ? new Set(data.unsure) : new Set(data.favorites)
     const ids = from ? selectQuestions(from.questions, scope, answeredIds)
-      .filter(question => (mode !== 'wrong' && mode !== 'unsure') || collection.has(question.id)).map(question => question.id)
+      .filter(question => (mode !== 'wrong' && mode !== 'unsure' && mode !== 'favorite') || collection.has(question.id)).map(question => question.id)
       : [...collection].filter(questionId => index.has(questionId))
     if (!ids.length) return
     const created = createSession(ids, mode, bankId, count, scope)
@@ -109,6 +126,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} wrongCount={wrong.size} />
   else if (page === 'settings') content = <SettingsScreen preferences={preferences} onChange={changePreferences} />
   else if (page === 'import') content = <ImportScreen apiKey={preferences.apiKey} onKeyChange={apiKey => changePreferences({ apiKey })} onBack={() => go('library')}
+    onApiCost={cost => recordApiCost('import', cost)}
     onRestore={backup => {
       const restoredBanks = saveBankExplanations(backup.banks, backup.aiExplanations)
       update(current => {
@@ -120,6 +138,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
           attempts: [...current.attempts, ...backup.attempts], favorites: [...current.favorites, ...backup.favorites],
           unsure: [...current.unsure, ...backup.unsure], notes: { ...current.notes, ...backup.notes },
           aiExplanations: { ...current.aiExplanations, ...backup.aiExplanations },
+          apiUsage: [...new Map([...current.apiUsage, ...backup.apiUsage].map(entry => [entry.id, entry])).values()],
         }
       })
       go('library')
@@ -187,12 +206,13 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       resumable={bankId => data.sessions.some(item => item.mode === page && item.bankId === bankId && !item.finished)} />
   } else if (page === 'practice' && session?.exam && selected) {
     content = <ExamScreen key={session.id} session={session} question={selected.question} title={selected.bank.name}
-      attempts={sessionResults(session, data.attempts)} overviewStats={overviewStats} onClose={() => go('bank/' + selected.bank.id)}
+      attempts={sessionResults(session, data.attempts)} overviewStats={overviewStats} direction={direction}
+      questionHistory={questionHistory} onClose={() => go('bank/' + selected.bank.id)}
       onJump={position => {
         update(current => {
           const live = current.sessions.find(item => item.id === session.id)
           return live && position >= 0 && position < live.order.length
-            ? replaceSession(current, { ...live, position, updatedAt: Date.now() }) : current
+            ? replaceSession(current, animateMove(live, position)) : current
         })
         window.scrollTo(0, 0)
       }} onAnswer={response => update(current => {
@@ -212,7 +232,8 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     const roundId = session.id
     const attempts = sessionResults(session, data.attempts)
     const title = data.banks.find(item => item.id === session.bankId)?.name ?? modes[session.mode]
-    const destination = session.mode === 'wrong' || session.mode === 'unsure' ? session.mode : session.bankId ? 'bank/' + session.bankId : session.mode
+    const destination = session.mode === 'wrong' || session.mode === 'unsure' || session.mode === 'favorite'
+      ? session.mode : session.bankId ? 'bank/' + session.bankId : session.mode
     const matches = (attempt: StudyData['attempts'][number]) => attempt.sessionId === roundId && attempt.questionId === question.id
     function updateRound(change: (current: StudyData, live: Session) => StudyData) {
       update(current => {
@@ -222,7 +243,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       })
     }
     content = <PracticeScreen key={session.id + '/' + question.id} session={session} attempts={attempts} title={title} question={question}
-      overviewStats={overviewStats}
+      overviewStats={overviewStats} direction={direction} questionHistory={questionHistory}
       favorite={data.favorites.includes(question.id)} note={data.notes[question.id] ?? ''}
       unsure={data.unsure.includes(question.id)} onUnsure={() => update(current => ({
         ...current, unsure: current.unsure.includes(question.id)
@@ -235,7 +256,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         const pending = requests.current.get(question)
         if (pending) return pending
         const response = attempts.find(attempt => attempt.questionId === question.id)?.response
-        const request = explainWithDeepSeek(question, preferences.apiKey, response).then(explanation => {
+        const request = explainWithDeepSeek(question, preferences.apiKey, response, cost => recordApiCost('explanation', cost)).then(explanation => {
           update(current => {
             if (!current.banks.some(bank => bank.id === selected.bank.id && bank.questions.includes(question))) {
               throw new Error('题目已更新，请重新生成 AI 解析。')
@@ -286,17 +307,17 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         window.scrollTo(0, 0)
       }}
       onJump={position => {
-        updateRound((current, live) => replaceSession(current, moveSession(live, position)))
+        updateRound((current, live) => replaceSession(current, animateMove(live, position)))
         window.scrollTo(0, 0)
       }}
       onNext={() => {
         updateRound((current, live) => {
-          if (live.position + 1 < live.order.length) return replaceSession(current, moveSession(live, live.position + 1))
+          if (live.position + 1 < live.order.length) return replaceSession(current, animateMove(live, live.position + 1))
           if (live.mode === 'memorize') return replaceSession(current, { ...live, finished: true, updatedAt: Date.now() })
           if (live.retrying || !current.attempts.some(matches)) return current
           const answered = new Set(sessionResults(live, current.attempts).map(attempt => attempt.questionId))
           const skipped = live.order.findIndex(questionId => !answered.has(questionId))
-          return replaceSession(current, skipped >= 0 ? moveSession(live, skipped)
+          return replaceSession(current, skipped >= 0 ? animateMove(live, skipped)
             : { ...live, finished: true, updatedAt: Date.now() })
         })
         window.scrollTo(0, 0)
@@ -332,7 +353,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       <header className="mobile-header">
         <button className="brand-button" onClick={() => go('home')}><Brand /></button>
         <div className="header-actions">
-          <button className="button secondary" onClick={() => go('import')}><Upload size={16} />导入</button>
+          <button className="button secondary" onClick={() => go('import')}><Download size={16} />导入</button>
         </div>
       </header>
       <main className="main-content">

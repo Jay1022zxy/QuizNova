@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Check, Grid3X3, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { kinds, objectiveKinds, summarize, type Attempt, type ExamQuota, type Question, type Session } from '../study/model'
-import { Dialog, QuestionOverview, type BankOverviewStats } from './ui'
+import { Dialog, QuestionAttemptStats, QuestionOverview, type BankOverviewStats } from './ui'
 import { useQuestionSwipe } from './useQuestionSwipe'
 
 export function ExamSetup({ counts, onStart, onClose }: {
@@ -26,9 +26,10 @@ export function ExamSetup({ counts, onStart, onClose }: {
   </Dialog>
 }
 
-export function ExamScreen({ session, question, title, attempts, overviewStats, onClose, onJump, onAnswer, onFinish }: {
+export function ExamScreen({ session, question, title, attempts, overviewStats, direction, questionHistory, onClose, onJump, onAnswer, onFinish }: {
   session: Session; question: Question; title: string; attempts: Attempt[]; onClose: () => void
   overviewStats?: BankOverviewStats
+  direction?: 'next' | 'previous'; questionHistory: Attempt[]
   onJump: (position: number) => void; onAnswer: (response: string[]) => void; onFinish: () => void
 }) {
   const [now, setNow] = useState(Date.now)
@@ -88,7 +89,7 @@ export function ExamScreen({ session, question, title, attempts, overviewStats, 
       </div>
       <button className="overview-trigger" onClick={() => setOverview(true)}><Grid3X3 size={17} />题目总览 <strong>{current + 1} / {total}</strong></button>
     </div>
-    <article className="panel question-card practice-swipe" {...swipe}>
+    <article key={question.id} className={'panel question-card practice-swipe' + (direction ? ` question-slide-${direction}` : '')} {...swipe}>
       <span className="question-kind">{kinds[question.kind]}</span>
       <h1 className="question-text">{question.prompt}</h1>
       <div className="options" role="group" aria-label="考试选项">
@@ -110,6 +111,7 @@ export function ExamScreen({ session, question, title, attempts, overviewStats, 
       <h3>{attempt?.outcome === 'correct' ? '答对' : attempt?.outcome === 'wrong' ? '答错' : attempt ? '已提交' : '未答'}</h3>
       <p>你的答案：{response.map(key => question.choices.find(choice => choice.key === key)?.text ?? key).join('、') || '未作答'}</p>
       {question.explanation && <p className="question-text">{question.explanation}</p>}
+      <QuestionAttemptStats attempts={questionHistory} />
     </section>}
     <div className="practice-actions">
       <button className="button secondary" disabled={current === 0} onClick={() => onJump(current - 1)}><ArrowLeft size={17} />上一题</button>

@@ -26,7 +26,7 @@ interface Completion {
   choices?: { finish_reason?: string; message?: { content?: string | null } }[]
 }
 
-async function complete(text: string, key: string, prompt: string, importing: boolean) {
+async function complete(text: string, key: string, prompt: string, importing: boolean, onCost?: (cost: number | null) => void) {
   if (!key.trim()) throw new Error('请先填写 DeepSeek API Key。')
   const data = {
     model: 'deepseek-flash',
@@ -60,15 +60,17 @@ async function complete(text: string, key: string, prompt: string, importing: bo
   if (status === 429) throw new Error('DeepSeek 请求过于频繁，请稍后重试。')
   if (status === 400 || status === 413) throw new Error(importing ? 'DeepSeek 未能处理这份文档，可按章节拆分后再试。' : 'DeepSeek 未能处理这道题。')
   if (status < 200 || status >= 300) throw new Error('DeepSeek 服务暂时不可用，可以稍后重试。')
+  const cost = estimateCost(result?.usage, result?.created)
+  onCost?.(cost)
   const choice = result?.choices?.[0]
   if (importing && choice?.finish_reason === 'length') throw new Error('DeepSeek 回复未完成，请按章节拆分文档后再导入。')
   const content = choice?.message?.content?.trim()
   if (!content) throw new Error('DeepSeek 没有返回可用的回复。')
-  return { content, usage: result?.usage, created: result?.created }
+  return { content, cost }
 }
 
-export async function parseWithDeepSeek(text: string, key: string) {
-  const { content } = await complete(text, key, instructions, true)
+export async function parseWithDeepSeek(text: string, key: string, onCost?: (cost: number | null) => void) {
+  const { content } = await complete(text, key, instructions, true, onCost)
   try {
     return deserializeBank(content).questions
   } catch {
@@ -87,10 +89,10 @@ function estimateCost(usage: Completion['usage'], created?: number) {
   return (hit * 0.02 + miss + usage.completion_tokens * 4) * (peak ? 2 : 1) / 1000000
 }
 
-export async function explainWithDeepSeek(question: Question, key: string, response?: string[]): Promise<AiExplanation> {
+export async function explainWithDeepSeek(question: Question, key: string, response?: string[], onCost?: (cost: number | null) => void): Promise<AiExplanation> {
   const { prompt, kind, choices, answer, explanation } = question
   const input = JSON.stringify({ prompt, kind, choices, answer, explanation, response })
   const instructions = '用清楚、简洁的中文讲解这道题。结合题目、选项和题库参考答案给出解题思路。若资料不足或参考答案有疑问，明确说明。用普通段落输出。'
-  const result = await complete(input, key, instructions, false)
-  return { text: result.content, cost: estimateCost(result.usage, result.created) }
+  const result = await complete(input, key, instructions, false, onCost)
+  return { text: result.content, cost: result.cost }
 }

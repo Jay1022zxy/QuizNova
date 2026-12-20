@@ -5,7 +5,7 @@ import {
 import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react'
 import { grade, kinds, modes, summarize, type AiExplanation, type Attempt, type Question, type Session } from '../study/model'
 import { QuestionEditDialog } from './QuestionEditor'
-import { QuestionOverview, type BankOverviewStats } from './ui'
+import { QuestionAttemptStats, QuestionOverview, type BankOverviewStats } from './ui'
 import { useQuestionSwipe } from './useQuestionSwipe'
 import { useQuestionTranslation } from './useQuestionTranslation'
 import { usesAndroidTranslation } from '../study/translation'
@@ -68,6 +68,8 @@ interface PracticeProps {
   hasApiKey: boolean
   aiExplanation?: AiExplanation
   overviewStats?: BankOverviewStats
+  direction?: 'next' | 'previous'
+  questionHistory: Attempt[]
   onClose: () => void
   onStats: () => void
   onFavorite: () => void
@@ -86,7 +88,8 @@ interface PracticeProps {
 }
 
 export function PracticeScreen({
-  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, overviewStats, onClose, onStats,
+  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, overviewStats,
+  direction, questionHistory, onClose, onStats,
   onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onSettings, onExplain, onJump, onNext, onRedo,
 }: PracticeProps) {
   const [editing, setEditing] = useState(false)
@@ -194,7 +197,7 @@ export function PracticeScreen({
           <strong>{session.position + 1}<span> / {session.order.length}</span></strong>
         </button>
       </div>
-      <div className="practice-swipe" {...swipe}>
+      <div className={'practice-swipe' + (direction ? ` question-slide-${direction}` : '')} {...swipe}>
       <article className="panel question-card">
         <div className="question-tools">
           <span className="question-kind">{kinds[question.kind]}</span>
@@ -252,6 +255,7 @@ export function PracticeScreen({
             <p>{answerText ? (isText ? '参考答案：' : '正确答案：') + answerText : '这道题暂未设置参考答案。'}</p>
           </div>
         </section>
+        <QuestionAttemptStats attempts={questionHistory} />
         {isText && answerText && attempt.outcome === 'ungraded' &&
           <div className="self-grade"><span>对照答案后自评</span><button className="button secondary" onClick={() => onSelfMark(false)}>答错</button>
             <button className="button secondary" onClick={() => { onSelfMark(true); if (autoNext && !showAi) setAdvancing(true) }}>答对</button></div>}

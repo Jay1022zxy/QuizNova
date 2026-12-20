@@ -121,6 +121,12 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
 
 export interface BankOverviewStats { bank: Bank; attempts: Attempt[] }
 
+export function QuestionAttemptStats({ attempts }: { attempts: Attempt[] }) {
+  const { total, correct, wrong } = summarize(attempts)
+  const rate = correct + wrong ? (correct * 100 / (correct + wrong)).toFixed(2) + '%' : '—'
+  return <p className="question-attempt-stats"><span>本题作答 {total} 次</span><span>正确率 {rate}</span></p>
+}
+
 export function QuestionOverview({ order, position, attempts, answers, memorizing, bankStats, onClose, onJump }: {
   order: string[]; position: number; attempts?: Attempt[]; answers?: ReadonlySet<string>
   memorizing?: boolean

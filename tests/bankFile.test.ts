@@ -114,6 +114,7 @@ test('全量备份恢复章节、待巩固、跨题库续做及考试草稿', ()
   exam.exam.responses.other = ['T']
   const data: StudyData = {
     ...study, banks: [bank, other], unsure: ['other'], aiExplanations: { other: { text: '扩展解释', cost: 0.00001 } },
+    apiUsage: [{ id: 'saved-request', kind: 'import', cost: 0.00234 }],
     sessions: [study.sessions[0], exam, { ...study.sessions[0], id: 'mixed', bankId: null, mode: 'unsure',
       order: ['q1', 'other'], position: 1, draft: ['T'] }],
     attempts: [{ ...study.attempts[0], sessionId: 'mixed', questionId: 'q1' }, {
@@ -136,6 +137,12 @@ test('全量备份恢复章节、待巩固、跨题库续做及考试草稿', ()
   assert.deepEqual(restoredExam.exam?.responses, { [copied.id]: ['T'] })
   assert.equal(restoredExam.exam?.endsAt, exam.exam.endsAt)
   assert.equal(restored.aiExplanations[copied.id].text, '扩展解释')
+  assert.deepEqual(restored.apiUsage, data.apiUsage)
+  const legacy = JSON.parse(serializeBackup(data))
+  delete legacy.apiUsage
+  const oldBackup = readTijingFile(JSON.stringify(legacy))
+  if (oldBackup.type !== 'backup') throw new Error('Expected a full backup')
+  assert.deepEqual(oldBackup.apiUsage, [{ id: 'explanation:other', kind: 'explanation', cost: 0.00001 }])
 })
 
 test('只抽所选范围的未做题，考试交卷按截止时间记录且只结算一次', () => {
@@ -153,7 +160,7 @@ test('只抽所选范围的未做题，考试交卷按截止时间记录且只�
   assert.deepEqual(exam.order, ['new'])
   exam.exam.responses.new = ['B']
   const data: StudyData = {
-    banks: [{ ...bank, questions }], sessions: [exam], notes: {}, aiExplanations: {}, favorites: [], unsure: [],
+    banks: [{ ...bank, questions }], sessions: [exam], notes: {}, aiExplanations: {}, apiUsage: [], favorites: [], unsure: [],
     attempts: [{ bankId: bank.id, sessionId: 'later', questionId: 'new', response: ['A'], outcome: 'correct', at: 62_000 }],
   }
   const finished = finishExam(data, exam, 80_000)
@@ -184,7 +191,7 @@ test('带记录的题库保留独立背题断点和隐藏答案偏好', () => {
 })
 
 test('批量删除题目后，续做移到保留的题目并恢复该题草稿', () => {
-  const data: StudyData = { ...study, banks: [bank], unsure: ['q1', 'q3'],
+  const data: StudyData = { ...study, banks: [bank], unsure: ['q1', 'q3'], apiUsage: [],
     aiExplanations: { q1: { text: '移除的解析', cost: null } },
     sessions: [{ ...study.sessions[0], parked: { q3: { draft: ['保留草稿'], retrying: true } } }],
   }

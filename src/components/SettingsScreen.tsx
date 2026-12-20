@@ -98,6 +98,10 @@ export function SettingsScreen({ preferences, onChange }: {
             value={preferences.delayMs} onChange={event => onChange({ delayMs: Math.min(1000, Math.max(0, Math.round(Number(event.target.value)))) || 0 })} />
         </label>
         <p className="muted">可设为 0 到 1000 ms，0 ms 表示立即跳题。答错会停在本题。</p>
+        <label className="settings-toggle">切题滑动动画
+          <input type="checkbox" role="switch" checked={preferences.slideQuestions}
+            onChange={event => onChange({ slideQuestions: event.target.checked })} />
+        </label>
       </section>
       <section className="panel settings-panel">
         <h2>DeepSeek</h2>

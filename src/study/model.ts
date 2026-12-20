@@ -58,6 +58,22 @@ export interface AiExplanation {
   cost: number | null
 }
 
+export interface ApiUsage {
+  id: string
+  kind: 'import' | 'explanation'
+  cost: number | null
+}
+
+export function summarizeApiCosts(costs: Iterable<number | null>) {
+  let total = 0
+  let unpriced = 0
+  for (const cost of costs) {
+    if (cost === null) unpriced++
+    else total += cost
+  }
+  return { total, unpriced }
+}
+
 export interface Attempt {
   sessionId: string
   questionId: string
@@ -75,6 +91,7 @@ export interface StudyData {
   unsure: string[]
   notes: Record<string, string>
   aiExplanations: Record<string, AiExplanation>
+  apiUsage: ApiUsage[]
 }
 
 export const kinds: Record<QuestionKind, string> = {

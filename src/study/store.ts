@@ -2,13 +2,14 @@ import { createStore, getMany, setMany } from 'idb-keyval'
 import { useEffect, useRef, useState } from 'react'
 import { saveBankExplanations, type StudyData } from './model'
 import { sampleBank } from './sample'
+import { usageFromCachedExplanations } from './bankFile'
 
-const keys = ['banks', 'sessions', 'attempts', 'favorites', 'notes', 'aiExplanations', 'unsure'] as const
+const keys = ['banks', 'sessions', 'attempts', 'favorites', 'notes', 'aiExplanations', 'unsure', 'apiUsage'] as const
 type Key = (typeof keys)[number]
 const database = createStore('quiznova', 'study')
 
 function defaultStudy(): StudyData {
-  return { banks: [sampleBank], sessions: [], attempts: [], favorites: [], unsure: [], notes: {}, aiExplanations: {} }
+  return { banks: [sampleBank], sessions: [], attempts: [], favorites: [], unsure: [], notes: {}, aiExplanations: {}, apiUsage: [] }
 }
 
 export function useStudy() {
@@ -20,7 +21,7 @@ export function useStudy() {
 
   useEffect(() => {
     let mounted = true
-    getMany([...keys], database).then(([banks, sessions, attempts, favorites, notes, aiExplanations, unsure]) => {
+    getMany([...keys], database).then(([banks, sessions, attempts, favorites, notes, aiExplanations, unsure, apiUsage]) => {
       if (!mounted) return
       const initial = defaultStudy()
       const loadedBanks = banks ?? initial.banks
@@ -31,12 +32,12 @@ export function useStudy() {
         attempts: attempts ?? initial.attempts, favorites: favorites ?? initial.favorites, notes: notes ?? initial.notes,
         aiExplanations: generated,
         unsure: unsure ?? initial.unsure,
+        apiUsage: apiUsage ?? usageFromCachedExplanations(generated),
       }
       setData(current.current)
-      if (updatedBanks !== loadedBanks) {
-        dirty.current.add('banks')
-        save()
-      }
+      if (updatedBanks !== loadedBanks) dirty.current.add('banks')
+      if (!apiUsage && current.current.apiUsage.length) dirty.current.add('apiUsage')
+      save()
     }).catch(() => { if (mounted) setLoadFailed(true) })
     return () => { mounted = false }
   }, [])
