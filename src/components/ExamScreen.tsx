@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Check, Grid3X3, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { kinds, objectiveKinds, summarize, type Attempt, type ExamQuota, type Question, type Session } from '../study/model'
-import { Dialog, QuestionOverview } from './ui'
+import { Dialog, QuestionOverview, type BankOverviewStats } from './ui'
 import { useQuestionSwipe } from './useQuestionSwipe'
 
 export function ExamSetup({ counts, onStart, onClose }: {
@@ -26,8 +26,9 @@ export function ExamSetup({ counts, onStart, onClose }: {
   </Dialog>
 }
 
-export function ExamScreen({ session, question, title, attempts, onClose, onJump, onAnswer, onFinish }: {
+export function ExamScreen({ session, question, title, attempts, overviewStats, onClose, onJump, onAnswer, onFinish }: {
   session: Session; question: Question; title: string; attempts: Attempt[]; onClose: () => void
+  overviewStats?: BankOverviewStats
   onJump: (position: number) => void; onAnswer: (response: string[]) => void; onFinish: () => void
 }) {
   const [now, setNow] = useState(Date.now)
@@ -53,6 +54,7 @@ export function ExamScreen({ session, question, title, attempts, onClose, onJump
 
   const overviewDialog = overview && <QuestionOverview order={session.order} position={current}
     attempts={session.finished ? attempts : undefined} answers={answered} onClose={() => setOverview(false)}
+    bankStats={overviewStats}
     onJump={position => { onJump(position); if (session.finished) setReview(true) }} />
 
   if (session.finished && !review) return <div className="narrow-page practice-page">

@@ -241,6 +241,37 @@ export function editBankQuestion(data: StudyData, bankId: string, edited: Questi
   return { ...data, banks, sessions, attempts, aiExplanations }
 }
 
+export function deleteBankQuestions(data: StudyData, bankId: string, ids: ReadonlySet<string>): StudyData {
+  const bank = data.banks.find(item => item.id === bankId)
+  if (!bank) return data
+  const removed = new Set(bank.questions.filter(question => ids.has(question.id)).map(question => question.id))
+  if (!removed.size || removed.size === bank.questions.length) return data
+  const keep = (id: string) => !removed.has(id)
+  const filterRecords = <T>(records: Record<string, T>) => Object.fromEntries(Object.entries(records).filter(([id]) => keep(id)))
+  const sessions = data.sessions.flatMap(session => {
+    const order = session.order.filter(keep)
+    if (!order.length) return []
+    if (order.length === session.order.length) return [session]
+    const position = Math.min(session.order.slice(0, session.position).filter(keep).length, order.length - 1)
+    const sameQuestion = order[position] === session.order[session.position]
+    const parked = session.parked && filterRecords(session.parked)
+    const pending = parked?.[order[position]]
+    if (parked) delete parked[order[position]]
+    return [{ ...session, order, position, parked,
+      draft: sameQuestion ? session.draft : pending?.draft ?? [],
+      retrying: sameQuestion ? session.retrying : pending?.retrying,
+      ...(session.exam && { exam: { ...session.exam, responses: filterRecords(session.exam.responses) } }),
+    }]
+  })
+  return {
+    ...data, sessions,
+    banks: data.banks.map(item => item === bank ? { ...item, questions: item.questions.filter(question => keep(question.id)) } : item),
+    attempts: data.attempts.filter(attempt => keep(attempt.questionId)),
+    favorites: data.favorites.filter(keep), unsure: data.unsure.filter(keep),
+    notes: filterRecords(data.notes), aiExplanations: filterRecords(data.aiExplanations),
+  }
+}
+
 export function getWrongIds(attempts: Attempt[]) {
   const latest = new Map<string, Attempt>()
   for (const attempt of attempts) {

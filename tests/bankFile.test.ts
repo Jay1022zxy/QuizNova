@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deserializeBank, readTijingFile, restoreBackup, restoreBankRecords, serializeBackup, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
-import { createExam, finishExam, getWrongIds, moveSession, saveBankExplanations, selectQuestions, sessionResults } from '../src/study/model.ts'
+import { createExam, deleteBankQuestions, finishExam, getWrongIds, moveSession, saveBankExplanations, selectQuestions, sessionResults } from '../src/study/model.ts'
 import type { Bank, StudyData } from '../src/study/model'
 
 const bank: Bank = {
@@ -181,4 +181,20 @@ test('带记录的题库保留独立背题断点和隐藏答案偏好', () => {
   assert.equal(restored.sessions[0].mode, 'memorize')
   assert.equal(restored.sessions[0].answersHidden, true)
   assert.equal(restored.sessions[0].order[restored.sessions[0].position], 'new1')
+})
+
+test('批量删除题目后，续做移到保留的题目并恢复该题草稿', () => {
+  const data: StudyData = { ...study, banks: [bank], unsure: ['q1', 'q3'],
+    aiExplanations: { q1: { text: '移除的解析', cost: null } },
+    sessions: [{ ...study.sessions[0], parked: { q3: { draft: ['保留草稿'], retrying: true } } }],
+  }
+  const updated = deleteBankQuestions(data, bank.id, new Set(['q1']))
+  assert.deepEqual(updated.banks[0].questions.map(question => question.id), ['q2', 'q3'])
+  assert.deepEqual(updated.sessions[0].order, ['q2', 'q3'])
+  assert.equal(updated.sessions[0].position, 1)
+  assert.equal(updated.sessions[0].retrying, true)
+  assert.deepEqual(updated.sessions[0].draft, ['保留草稿'])
+  assert.deepEqual(updated.unsure, ['q3'])
+  assert.equal(updated.notes.q1, undefined)
+  assert.equal(updated.aiExplanations.q1, undefined)
 })

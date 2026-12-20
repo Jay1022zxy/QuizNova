@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowRight, BookOpen, ChevronRight, Download, ListOrdered, PencilLine,
+  ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Download, ListOrdered, PencilLine,
   Play, Search, Shuffle, Target, Timer, Trash2, Upload,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -12,6 +12,7 @@ import { AccuracyCard, BankIcon, BankRow, CollectionTile, Dialog, EmptyState, We
 import { QuestionEditDialog } from './QuestionEditor'
 import { BankExport } from './BankExport'
 import { ExamSetup } from './ExamScreen'
+import { useLongPress } from './useLongPress'
 
 export function Dashboard({ data, active, wrongCount, go, onStart }: {
   data: StudyData; active?: Session; wrongCount: number; go: (path: string) => void; onStart: (bank: Bank) => void
@@ -74,7 +75,8 @@ export function Library({ study, go }: { study: StudyData; go: (path: string) =>
         </div>
       </div>
       {banks.length
-        ? <section className="panel library-panel">{banks.map(bank => <BankRow key={bank.id} bank={bank} onOpen={() => go('bank/' + bank.id)} />)}</section>
+        ? <section className="panel library-panel">{banks.map(bank => <BankRow key={bank.id} bank={bank}
+          onOpen={() => go('bank/' + bank.id)} onHold={() => go('bank/' + bank.id + '/batch')} />)}</section>
         : <EmptyState title="还没有题库" detail="导入带题目和答案的 PDF 或 Word 文件。" action={
           <button className="button primary" onClick={() => go('import')}><Upload size={18} />导入题库</button>
         } />}
@@ -90,11 +92,15 @@ const bankModes = [
   { mode: 'memorize', icon: BookOpen, detail: '直接查看答案和解析' },
 ] as const
 
-export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, onEdit, onStartExam, onOpenSession }: {
+export function BankScreen({ bank, study, answered, startBatch, onBack, onStart, onDelete, onEdit, onStartExam, onOpenSession,
+  onLeaveBatch, onBatchEdit, onBatchDelete }: {
   bank: Bank; study: StudyData; answered: ReadonlySet<string>; onBack: () => void
   onStart: (mode: PracticeMode, count?: number, scope?: PracticeScope, questionId?: string) => void
   onStartExam: (scope: PracticeScope, quota: ExamQuota, minutes: number) => void; onOpenSession: (sessionId: string) => void
   onDelete: () => void; onEdit: (question: Question) => void
+  startBatch: boolean; onLeaveBatch: () => void
+  onBatchEdit: (ids: ReadonlySet<string>, fields: { chapter?: string; kind?: 'single' | 'multiple' }) => void
+  onBatchDelete: (ids: ReadonlySet<string>) => void
 }) {
   const [draw, setDraw] = useState(false)
   const [count, setCount] = useState(Math.min(10, bank.questions.length))
@@ -105,6 +111,12 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
   const [examSetup, setExamSetup] = useState(false)
   const [scope, setScope] = useState<PracticeScope>({})
   const [search, setSearch] = useState('')
+  const [batch, setBatch] = useState(startBatch)
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [batchDialog, setBatchDialog] = useState<'edit' | 'delete'>()
+  const [newChapter, setNewChapter] = useState('')
+  const [newKind, setNewKind] = useState<'' | 'single' | 'multiple'>('')
+  const longPress = useLongPress<string>(id => { setSelected(new Set([id])); setBatch(true) })
   const chapters = [...new Set(bank.questions.flatMap(question => question.chapter ? [question.chapter] : []))]
   const cohort = selectQuestions(bank.questions, { ...scope, unansweredOnly: false }, answered)
   const solvedCount = cohort.filter(question => answered.has(question.id)).length
@@ -120,6 +132,9 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
   const runningExam = study.sessions.find(session => session.bankId === bank.id && session.exam && !session.finished)
   const latestExam = study.sessions.findLast(session => session.bankId === bank.id && session.exam && session.finished)
   const examCounts = Object.fromEntries(objectiveKinds.map(kind => [kind, available.filter(question => question.kind === kind && question.answer.length).length])) as ExamQuota
+  const pickedQuestions = bank.questions.filter(question => selected.has(question.id))
+  const choiceOnly = pickedQuestions.every(question => question.kind === 'single' || question.kind === 'multiple')
+  const allowSingle = pickedQuestions.every(question => question.answer.length <= 1)
 
   function changeScope(changes: Partial<PracticeScope>) {
     setScope(current => ({ ...current, ...changes }))
@@ -160,7 +175,7 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
             onChange={event => changeScope({ unansweredOnly: event.target.checked })} />只刷未做</label>
         </div>
       </section>
-      <div className="mode-grid">
+      {!batch && <div className="mode-grid">
         {bankModes.map(({ mode, icon: Icon, detail }) => {
           const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && sameScope(item, scope) && !item.finished)
           return <button className="panel mode-card" key={mode} disabled={!available.length && !session} onClick={() => {
@@ -173,8 +188,8 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
             <ArrowRight size={18} className="mode-arrow" />
           </button>
         })}
-      </div>
-      {(runningExam || latestExam || Object.values(examCounts).some(Boolean)) && <section className="panel question-list type-practice">
+      </div>}
+      {!batch && (runningExam || latestExam || Object.values(examCounts).some(Boolean)) && <section className="panel question-list type-practice">
         <div className="panel-heading"><h2><Timer size={18} />模拟考试</h2></div>
         <div className="type-practice-options">
           {runningExam ? <button className="button primary" onClick={() => onOpenSession(runningExam.id)}>继续考试</button>
@@ -182,7 +197,7 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
           {latestExam && <button className="text-button" onClick={() => onOpenSession(latestExam.id)}>查看上次成绩<ChevronRight size={16} /></button>}
         </div>
       </section>}
-      {!scope.kind && topics.length > 0 && <section className="panel question-list type-practice">
+      {!batch && !scope.kind && topics.length > 0 && <section className="panel question-list type-practice">
         <div className="panel-heading"><h2>题型专项</h2></div>
         <div className="type-practice-options">{topics.map(({ kind, size, session }) =>
           <button key={kind} className="button secondary" onClick={() => onStart('ordered', undefined, { ...scope, kind })}>
@@ -190,23 +205,74 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
           </button>)}</div>
       </section>}
       <section className="panel question-list">
-        <div className="panel-heading"><h2>题目列表</h2><span className="muted">{rows.length} 道</span></div>
+        <div className="panel-heading"><h2>题目列表 <small className="muted">{rows.length} 道</small></h2>
+          <button className="text-button" onClick={() => {
+            setBatch(!batch)
+            setSelected(new Set())
+            if (batch) onLeaveBatch()
+          }}>{batch ? '退出批量编辑' : '批量编辑'}</button>
+        </div>
         <label className="bank-search"><Search size={18} /><input aria-label="搜索题目" type="search" value={search}
           placeholder="搜索题干、选项或解析" onChange={event => { setSearch(event.target.value); setLimit(30) }} /></label>
         {!rows.length && <p className="muted">没有符合当前条件的题目。</p>}
         {rows.slice(0, limit).map(question =>
           <div className="question-list-row" key={question.id}>
-            <button className="bank-row" onClick={() => setEditing(question)}>
-              <span className="number-tile">{questionNumbers.get(question.id)}</span>
+            <button className={'bank-row long-press-row' + (selected.has(question.id) ? ' batch-selected' : '')}
+              aria-pressed={batch ? selected.has(question.id) : undefined} {...longPress(question.id, !batch)} onClick={() => {
+                if (!batch) { setEditing(question); return }
+                setSelected(current => {
+                  const next = new Set(current)
+                  if (next.has(question.id)) next.delete(question.id)
+                  else next.add(question.id)
+                  return next
+                })
+              }}>
+              <span className="number-tile">{selected.has(question.id) ? <Check size={17} /> : questionNumbers.get(question.id)}</span>
               <span className="row-copy"><strong>{question.prompt}</strong><small>{[question.chapter, kinds[question.kind],
                 !question.answer.length && '待补答案'].filter(Boolean).join(' · ')}</small></span>
-              <PencilLine size={17} className="row-arrow" />
+              {!batch && <PencilLine size={17} className="row-arrow" />}
             </button>
-            <button className="icon-button" aria-label={`从这题开始：${question.prompt}`} onClick={() => onStart('ordered', undefined, scope, question.id)}><Play size={17} /></button>
+            {!batch && <button className="icon-button" aria-label={`从这题开始：${question.prompt}`} onClick={() => onStart('ordered', undefined, scope, question.id)}><Play size={17} /></button>}
           </div>
         )}
         {limit < rows.length && <button className="text-button more-button" onClick={() => setLimit(limit + 30)}>显示更多题目</button>}
       </section>
+      {batch && <div className="panel batch-toolbar">
+        <span role="status">已选 {selected.size} 题</span>
+        <button className="text-button" disabled={!rows.length} onClick={() => setSelected(new Set([...selected, ...rows.map(question => question.id)]))}>全选筛选结果</button>
+        <button className="button secondary" disabled={!selected.size} onClick={() => { setNewChapter(''); setNewKind(''); setBatchDialog('edit') }}>编辑所选</button>
+        <button className="text-button danger" disabled={!selected.size} onClick={() => setBatchDialog('delete')}>删除</button>
+      </div>}
+      {batchDialog === 'edit' && <Dialog title={`编辑 ${selected.size} 道题`} onClose={() => setBatchDialog(undefined)}>
+        <form className="question-editor" onSubmit={event => {
+          event.preventDefault()
+          const chapter = newChapter.trim()
+          if (!chapter && !newKind) return
+          onBatchEdit(selected, { chapter: chapter || undefined, kind: newKind || undefined })
+          setBatchDialog(undefined)
+          setSelected(new Set())
+        }}>
+          <label className="field">新章节<input value={newChapter} list="bank-chapter-names" placeholder="留空保留原章节"
+            onChange={event => setNewChapter(event.target.value)} /></label>
+          <datalist id="bank-chapter-names">{chapters.map(chapter => <option key={chapter} value={chapter} />)}</datalist>
+          {choiceOnly && <label className="field">题型<select value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}>
+            <option value="">保留原题型</option><option value="single" disabled={!allowSingle}>单选题</option><option value="multiple">多选题</option>
+          </select></label>}
+          {choiceOnly && !allowSingle && <p className="muted">所选题目中有多答案题，先调整正确答案再改为单选。</p>}
+          <div className="actions"><button type="button" className="button secondary" onClick={() => setBatchDialog(undefined)}>取消</button>
+            <button className="button primary" disabled={!newChapter.trim() && !newKind}>保存修改</button></div>
+        </form>
+      </Dialog>}
+      {batchDialog === 'delete' && <Dialog title={`删除 ${selected.size} 道题？`} onClose={() => setBatchDialog(undefined)}>
+        <p>{selected.size === bank.questions.length ? '要删除整个题库，请使用题库右上角的删除按钮。'
+          : '选中的题目及其作答记录、收藏和笔记会从此设备移除。'}</p>
+        <div className="actions"><button className="button secondary" onClick={() => setBatchDialog(undefined)}>取消</button>
+          <button className="button destructive" disabled={selected.size === bank.questions.length} onClick={() => {
+            onBatchDelete(selected)
+            setSelected(new Set())
+            setBatchDialog(undefined)
+          }}>确认删除</button></div>
+      </Dialog>}
       {draw && <Dialog title="抽题练习" onClose={() => setDraw(false)}>
         <form onSubmit={event => { event.preventDefault(); onStart('draw', count, scope); setDraw(false) }}>
           <label className="field">抽取题数<input autoFocus type="number" required min={1} max={available.length} step={1}

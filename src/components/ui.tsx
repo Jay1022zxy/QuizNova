@@ -1,9 +1,10 @@
 import {
-  ArrowDownToLine, BookCopy, BookOpen, ChartNoAxesColumnIncreasing,
+  ArrowDownToLine, ArrowLeft, BookCopy, BookOpen, ChartNoAxesColumnIncreasing,
   Check, ChevronRight, CircleCheck, CircleHelp, CircleX, FileText, Flag, Star, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { recentDays, summarize, type Attempt, type Bank } from '../study/model'
+import { useLongPress } from './useLongPress'
 
 export const logoUrl = new URL('icons/icon-192.png', document.baseURI).href
 
@@ -28,10 +29,11 @@ export function BankIcon({ source }: { source: Bank['source'] }) {
   </span>
 }
 
-export function BankRow({ bank, onOpen }: { bank: Bank; onOpen: () => void }) {
+export function BankRow({ bank, onOpen, onHold }: { bank: Bank; onOpen: () => void; onHold?: () => void }) {
   const type = { sample: '示例题库', pdf: 'PDF', docx: 'Word', tijing: '题境题库' }[bank.source]
+  const hold = useLongPress(() => onHold?.())
   return (
-    <button className="bank-row" onClick={onOpen}>
+    <button className={'bank-row' + (onHold ? ' long-press-row' : '')} onClick={onOpen} {...hold(bank.id, Boolean(onHold))}>
       <BankIcon source={bank.source} />
       <span className="row-copy"><strong>{bank.name}</strong><small>{type} · {bank.questions.length} 道题</small></span>
       <ChevronRight size={17} className="row-arrow" />
@@ -117,15 +119,30 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
   )
 }
 
-export function QuestionOverview({ order, position, attempts, answers, memorizing, onClose, onJump }: {
+export interface BankOverviewStats { bank: Bank; attempts: Attempt[] }
+
+export function QuestionOverview({ order, position, attempts, answers, memorizing, bankStats, onClose, onJump }: {
   order: string[]; position: number; attempts?: Attempt[]; answers?: ReadonlySet<string>
   memorizing?: boolean
+  bankStats?: BankOverviewStats
   onClose: () => void; onJump: (position: number) => void
 }) {
   const currentNumber = useRef<HTMLButtonElement>(null)
+  const [showStats, setShowStats] = useState(false)
   const outcomes = new Map(attempts?.map(attempt => [attempt.questionId, attempt.outcome]))
   const result = attempts && summarize(attempts)
-  useEffect(() => { currentNumber.current?.scrollIntoView({ block: 'nearest' }) }, [])
+  useEffect(() => { if (!showStats) currentNumber.current?.scrollIntoView({ block: 'nearest' }) }, [showStats])
+  if (showStats && bankStats) {
+    const solved = new Set(bankStats.attempts.map(attempt => attempt.questionId)).size
+    return <Dialog title="本题库统计" onClose={onClose}>
+      <div className="bank-overview-stats">
+        <button className="text-button" onClick={() => setShowStats(false)}><ArrowLeft size={16} />返回题目总览</button>
+        <p>{bankStats.bank.name} · 已做 {solved} / {bankStats.bank.questions.length} 题</p>
+        <AccuracyCard attempts={bankStats.attempts} />
+        <WeekChart key={bankStats.bank.id} attempts={bankStats.attempts} />
+      </div>
+    </Dialog>
+  }
   return <Dialog title="题目总览" onClose={onClose}>
     <div className="overview-stats">
       {result && <><span className="overview-correct"><CircleCheck size={18} />答对 {result.correct}</span>
@@ -133,6 +150,9 @@ export function QuestionOverview({ order, position, attempts, answers, memorizin
       {memorizing ? <span>当前第 {position + 1} / {order.length} 题</span>
         : <span>已答 {result?.total ?? answers?.size ?? 0} / {order.length}</span>}
     </div>
+    {bankStats && <button className="text-button overview-bank-link" onClick={() => setShowStats(true)}>
+      <ChartNoAxesColumnIncreasing size={16} />本题库统计
+    </button>}
     <div className="overview-numbers">
       {order.map((id, index) => {
         const outcome = outcomes.get(id) ?? (answers?.has(id) ? 'ungraded' : undefined)

@@ -5,10 +5,10 @@ import { SettingsScreen } from './components/SettingsScreen'
 import { PracticeScreen } from './components/PracticeScreen'
 import { ExamScreen } from './components/ExamScreen'
 import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from './components/Screens'
-import { Brand, EmptyState, InstallButton } from './components/ui'
+import { Brand, EmptyState, InstallButton, type BankOverviewStats } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
-  createExam, createSession, editBankQuestion, finishExam, getWrongIds, grade, modes, moveSession, replaceSession,
+  createExam, createSession, deleteBankQuestions, editBankQuestion, finishExam, getWrongIds, grade, modes, moveSession, replaceSession,
   sameScope, saveBankExplanations, selectQuestions, sessionResults, type AiExplanation, type Bank, type ExamQuota, type PracticeMode,
   type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
@@ -21,6 +21,7 @@ const navigation = [
   { path: 'library', title: '我的题库', mobile: '题库', icon: BookOpen },
   { path: 'stats', title: '学习统计', mobile: '统计', icon: ChartNoAxesColumnIncreasing },
 ] as const
+const mobileNavigation = [...navigation, { path: 'settings', mobile: '设置', icon: Settings }] as const
 
 const collections = [
   { path: 'wrong', title: '错题本', icon: CircleHelp },
@@ -49,7 +50,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     window.scrollTo(0, 0)
   }
 
-  const [page, id] = path.split('/')
+  const [page, id, section] = path.split('/')
   const index = useMemo(() => new Map(data.banks.flatMap(bank => bank.questions.map(question => [question.id, { bank, question }] as const))), [data.banks])
   const wrong = useMemo(() => getWrongIds(data.attempts), [data.attempts])
   const answeredIds = useMemo(() => new Set(data.attempts.map(attempt => attempt.questionId)), [data.attempts])
@@ -57,6 +58,9 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   const bank = data.banks.find(item => item.id === id)
   const session = data.sessions.find(item => item.id === id)
   const selected = session && index.get(session.order[session.position])
+  const overviewStats = useMemo<BankOverviewStats | undefined>(() => selected && ({
+    bank: selected.bank, attempts: data.attempts.filter(attempt => attempt.bankId === selected.bank.id),
+  }), [selected, data.attempts])
   const runningExam = data.sessions.some(item => item.exam && !item.finished)
   const finishExpired = useEffectEvent(() => {
     const now = Date.now()
@@ -133,10 +137,28 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     }))
     go('bank/' + imported.id)
   }} />
-  else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} study={data} answered={answeredIds} onBack={() => go('library')}
+  else if (page === 'bank' && bank) content = <BankScreen key={bank.id + '/' + (section ?? '')} bank={bank} study={data} answered={answeredIds}
+    startBatch={section === 'batch'} onLeaveBatch={() => { if (section === 'batch') go('bank/' + bank.id) }} onBack={() => go('library')}
     onStart={(mode, count, scope, questionId) => start(mode, bank, count, scope, questionId)}
     onStartExam={(scope, quota, minutes) => startExam(bank, scope, quota, minutes)} onOpenSession={id => go('practice/' + id)}
     onEdit={edited => update(current => editBankQuestion(current, bank.id, edited))}
+    onBatchEdit={(ids, fields) => update(current => {
+      const live = current.banks.find(item => item.id === bank.id)
+      if (!live) return current
+      let next = current
+      if (fields.kind) {
+        for (const question of live.questions) {
+          if (ids.has(question.id) && question.kind !== fields.kind) {
+            next = editBankQuestion(next, bank.id, { ...question, kind: fields.kind })
+          }
+        }
+      }
+      if (!fields.chapter) return next
+      return { ...next, banks: next.banks.map(item => item.id === bank.id ? {
+        ...item, questions: item.questions.map(question => ids.has(question.id) ? { ...question, chapter: fields.chapter } : question),
+      } : item) }
+    })}
+    onBatchDelete={ids => update(current => deleteBankQuestions(current, bank.id, ids))}
     onDelete={() => {
       const ids = new Set(bank.questions.map(question => question.id))
       update(current => ({
@@ -162,7 +184,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       resumable={bankId => data.sessions.some(item => item.mode === page && item.bankId === bankId && !item.finished)} />
   } else if (page === 'practice' && session?.exam && selected) {
     content = <ExamScreen key={session.id} session={session} question={selected.question} title={selected.bank.name}
-      attempts={sessionResults(session, data.attempts)} onClose={() => go('bank/' + selected.bank.id)}
+      attempts={sessionResults(session, data.attempts)} overviewStats={overviewStats} onClose={() => go('bank/' + selected.bank.id)}
       onJump={position => {
         update(current => {
           const live = current.sessions.find(item => item.id === session.id)
@@ -197,6 +219,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       })
     }
     content = <PracticeScreen key={session.id + '/' + question.id} session={session} attempts={attempts} title={title} question={question}
+      overviewStats={overviewStats}
       favorite={data.favorites.includes(question.id)} note={data.notes[question.id] ?? ''}
       unsure={data.unsure.includes(question.id)} onUnsure={() => update(current => ({
         ...current, unsure: current.unsure.includes(question.id)
@@ -306,7 +329,6 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       <header className="mobile-header">
         <button className="brand-button" onClick={() => go('home')}><Brand /></button>
         <div className="header-actions">
-          <button className="icon-button" aria-label="设置" onClick={() => go('settings')}><Settings size={20} /></button>
           <button className="button secondary" onClick={() => go('import')}><Upload size={16} />导入</button>
         </div>
       </header>
@@ -315,7 +337,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         {content}
       </main>
       <nav className="mobile-nav" aria-label="手机导航">
-        {navigation.map(({ path, mobile, icon: Icon }) =>
+        {mobileNavigation.map(({ path, mobile, icon: Icon }) =>
           <button key={path} className={tab === path ? 'active' : ''} aria-current={tab === path ? 'page' : undefined}
             onClick={() => go(path)}><Icon size={22} />{mobile}</button>
         )}

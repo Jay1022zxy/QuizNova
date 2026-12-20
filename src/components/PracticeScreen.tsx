@@ -1,11 +1,11 @@
 import {
-  ArrowLeft, ArrowRight, ChartNoAxesColumnIncreasing, Check, CircleCheck,
+  ArrowLeft, ArrowRight, Check, CircleCheck,
   CircleX, ClipboardList, Flag, Grid3X3, Languages, Lightbulb, PencilLine, RotateCcw, Star,
 } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react'
 import { grade, kinds, modes, summarize, type AiExplanation, type Attempt, type Question, type Session } from '../study/model'
 import { QuestionEditDialog } from './QuestionEditor'
-import { QuestionOverview } from './ui'
+import { QuestionOverview, type BankOverviewStats } from './ui'
 import { useQuestionSwipe } from './useQuestionSwipe'
 import { useQuestionTranslation } from './useQuestionTranslation'
 import { usesAndroidTranslation } from '../study/translation'
@@ -67,6 +67,7 @@ interface PracticeProps {
   delayMs: number
   hasApiKey: boolean
   aiExplanation?: AiExplanation
+  overviewStats?: BankOverviewStats
   onClose: () => void
   onStats: () => void
   onFavorite: () => void
@@ -85,7 +86,7 @@ interface PracticeProps {
 }
 
 export function PracticeScreen({
-  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, onClose, onStats,
+  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, overviewStats, onClose, onStats,
   onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onSettings, onExplain, onJump, onNext, onRedo,
 }: PracticeProps) {
   const [editing, setEditing] = useState(false)
@@ -180,7 +181,6 @@ export function PracticeScreen({
       <div className="practice-top">
         <button className="icon-button" onClick={onClose} aria-label="暂停练习并返回"><ArrowLeft size={22} /></button>
         <div><strong>{title}</strong><small>{[memorizing || !session.kind ? modes[session.mode] : kinds[session.kind] + '专项', question.chapter].filter(Boolean).join(' · ')}</small></div>
-        <button className="icon-button" onClick={onStats} aria-label="查看学习统计"><ChartNoAxesColumnIncreasing size={21} /></button>
         <button className={'icon-button star-button' + (favorite ? ' checked' : '')} onClick={onFavorite}
           aria-pressed={favorite} aria-label={favorite ? '取消收藏' : '收藏本题'}><Star size={22} fill={favorite ? 'currentColor' : 'none'} /></button>
       </div>
@@ -289,6 +289,7 @@ export function PracticeScreen({
         </button>
       </div>
       {overview && <QuestionOverview order={session.order} position={session.position} attempts={memorizing ? undefined : attempts} memorizing={memorizing}
+        bankStats={overviewStats}
         onClose={() => setOverview(false)} onJump={position => { if (position !== session.position) onJump(position) }} />}
       {editing && <QuestionEditDialog question={question} onSave={onEdit} onClose={() => setEditing(false)} />}
     </div>
