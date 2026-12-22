@@ -45,8 +45,11 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     return () => window.removeEventListener('hashchange', read)
   }, [])
 
-  function go(next: string) {
-    if (readPath() !== next) window.location.hash = next
+  function go(next: string, replace = false) {
+    if (readPath() !== next) {
+      if (replace) window.history.replaceState(null, '', '#' + next)
+      else window.location.hash = next
+    }
     setPath(next)
     setMotion(undefined)
     window.scrollTo(0, 0)
@@ -299,6 +302,16 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         updateRound((current, live) => live.retrying || !current.attempts.some(matches) ? current
           : replaceSession(current, { ...live, draft: [], retrying: true, updatedAt: Date.now() }))
         window.scrollTo(0, 0)
+      }}
+      onRestart={() => {
+        const nextId = makeId()
+        updateRound((current, live) => ({
+          ...current,
+          sessions: current.sessions.map(item => item === live ? {
+            ...live, id: nextId, position: 0, draft: [], parked: undefined, retrying: undefined, updatedAt: Date.now(),
+          } : item),
+        }))
+        go('practice/' + nextId, true)
       }}
       onJump={position => {
         updateRound((current, live) => replaceSession(current, animateMove(live, position)))

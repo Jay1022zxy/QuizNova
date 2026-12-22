@@ -1,6 +1,6 @@
 import {
   ArrowDownToLine, ArrowLeft, BookCopy, BookOpen, ChartNoAxesColumnIncreasing,
-  Check, ChevronRight, CircleCheck, CircleHelp, CircleX, FileText, Flag, Square, SquareCheck, Star, X,
+  Check, ChevronRight, CircleCheck, CircleHelp, CircleX, FileText, Flag, RotateCcw, Square, SquareCheck, Star, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { recentDays, summarize, type Attempt, type Bank } from '../study/model'
@@ -131,17 +131,26 @@ export function QuestionAttemptStats({ attempts }: { attempts: Attempt[] }) {
   return <p className="question-attempt-stats"><span>本题作答 {total} 次</span><span>正确率 {rate}</span></p>
 }
 
-export function QuestionOverview({ order, position, attempts, answers, memorizing, bankStats, onClose, onJump }: {
+export function QuestionOverview({ order, position, attempts, answers, memorizing, bankStats, onClose, onJump, onRestart }: {
   order: string[]; position: number; attempts?: Attempt[]; answers?: ReadonlySet<string>
   memorizing?: boolean
   bankStats?: BankOverviewStats
   onClose: () => void; onJump: (position: number) => void
+  onRestart?: () => void
 }) {
   const currentNumber = useRef<HTMLButtonElement>(null)
   const [showStats, setShowStats] = useState(false)
+  const [confirmRestart, setConfirmRestart] = useState(false)
   const outcomes = new Map(attempts?.map(attempt => [attempt.questionId, attempt.outcome]))
   const result = attempts && summarize(attempts)
-  useEffect(() => { if (!showStats) currentNumber.current?.scrollIntoView({ block: 'nearest' }) }, [showStats])
+  useEffect(() => { if (!showStats && !confirmRestart) currentNumber.current?.scrollIntoView({ block: 'nearest' }) }, [showStats, confirmRestart])
+  if (confirmRestart && onRestart) return <Dialog title="本轮重刷？" onClose={onClose}>
+    <p>从第 1 题重新开始，清除本轮已答标记和草稿。历史作答、正确率、错题、收藏、待巩固、解析和笔记都会保留。</p>
+    <div className="actions">
+      <button className="button secondary" onClick={() => setConfirmRestart(false)}>取消</button>
+      <button className="button primary" onClick={onRestart}>确认重刷</button>
+    </div>
+  </Dialog>
   if (showStats && bankStats) {
     const solved = new Set(bankStats.attempts.map(attempt => attempt.questionId)).size
     return <Dialog title="本题库统计" onClose={onClose}>
@@ -173,6 +182,9 @@ export function QuestionOverview({ order, position, attempts, answers, memorizin
           onClick={() => { onClose(); onJump(index) }}>{index + 1}</button>
       })}
     </div>
+    {onRestart && <div className="actions">
+      <button className="button secondary" onClick={() => setConfirmRestart(true)}><RotateCcw size={17} />本轮重刷</button>
+    </div>}
   </Dialog>
 }
 

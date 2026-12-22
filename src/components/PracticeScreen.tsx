@@ -86,12 +86,13 @@ interface PracticeProps {
   onJump: (position: number) => void
   onNext: () => void
   onRedo: () => void
+  onRestart: () => void
 }
 
 export function PracticeScreen({
   session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, overviewStats,
   direction, questionHistory, onClose, onStats,
-  onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onViewChange, onSettings, onExplain, onJump, onNext, onRedo,
+  onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onViewChange, onSettings, onExplain, onJump, onNext, onRedo, onRestart,
 }: PracticeProps) {
   const [editing, setEditing] = useState(false)
   const [overview, setOverview] = useState(false)
@@ -259,6 +260,7 @@ export function PracticeScreen({
           ? <a className="translation-badge" href="https://translate.google.com/" target="_blank" rel="noreferrer">
             <img src={translationBadge} width={176} height={16} alt="Powered by Google Translate" />
           </a> : <small className="translation-source muted">浏览器本地译文</small>)}
+        {!memorizing && !answered && questionHistory.length > 0 && <QuestionAttemptStats attempts={questionHistory} />}
       </article>
 
       <div className="practice-review">
@@ -309,7 +311,7 @@ export function PracticeScreen({
         </button>
       </div>
       {overview && <QuestionOverview order={session.order} position={session.position} attempts={memorizing ? undefined : attempts} memorizing={memorizing}
-        bankStats={overviewStats}
+        bankStats={overviewStats} onRestart={memorizing ? undefined : onRestart}
         onClose={() => setOverview(false)} onJump={position => { if (position !== session.position) onJump(position) }} />}
       {editing && <QuestionEditDialog question={question} onSave={onEdit} onClose={() => setEditing(false)} />}
     </div>
