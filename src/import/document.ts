@@ -39,7 +39,11 @@ async function readPdf(bytes: ArrayBuffer, onProgress: (text: string) => void) {
     if (error instanceof Error && error.name === 'PasswordException') {
       throw new Error('请先解锁 PDF，再导入可以读取的副本。')
     }
-    throw new Error('PDF 读取失败。请确认文件可以正常打开。')
+    if (error instanceof pdfjs.InvalidPDFException) {
+      throw new Error('PDF 文件无法打开，请检查文件是否完整。')
+    }
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error('PDF 读取失败。' + (detail ? '错误详情：' + detail : ''), { cause: error })
   } finally {
     await task.destroy()
   }

@@ -5,6 +5,17 @@ import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 export default defineConfig({
   base: './',
+  build: {
+    rollupOptions: {
+      output: {
+        assetFileNames: asset => {
+          // Serve the PDF worker as JavaScript on embedded WebView asset servers.
+          if (asset.names.includes('pdf.worker.min.mjs')) return 'assets/[name]-[hash].js'
+          return 'assets/[name]-[hash][extname]'
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     viteStaticCopy({
