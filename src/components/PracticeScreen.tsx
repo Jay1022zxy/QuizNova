@@ -260,7 +260,7 @@ export function PracticeScreen({
           ? <a className="translation-badge" href="https://translate.google.com/" target="_blank" rel="noreferrer">
             <img src={translationBadge} width={176} height={16} alt="Powered by Google Translate" />
           </a> : <small className="translation-source muted">浏览器本地译文</small>)}
-        {!memorizing && !answered && questionHistory.length > 0 && <QuestionAttemptStats attempts={questionHistory} />}
+        {memorizing && <QuestionAttemptStats attempts={questionHistory} />}
       </article>
 
       <div className="practice-review">
