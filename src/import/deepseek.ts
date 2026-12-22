@@ -48,9 +48,15 @@ async function complete(text: string, key: string, prompt: string, importing: bo
       status = response.status
       result = response.data
     } else {
-      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(data), signal: AbortSignal.timeout(timeout) })
-      status = response.status
-      if (response.ok) result = await response.json()
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeout)
+      try {
+        const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(data), signal: controller.signal })
+        status = response.status
+        if (response.ok) result = await response.json()
+      } finally {
+        clearTimeout(timer)
+      }
     }
   } catch {
     throw new Error('未能读到 DeepSeek 的回复，请检查网络或稍后重试。')

@@ -32,8 +32,10 @@ export function SettingsScreen({ preferences, onChange }: {
   async function checkUpdates() {
     setChecking(true)
     setUpdate('')
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8000)
     try {
-      const response = await fetch(releaseApi, { signal: AbortSignal.timeout(8000) })
+      const response = await fetch(releaseApi, { signal: controller.signal })
       if (response.status === 404 || response.status === 403 || response.status === 401) {
         setUpdate('请打开发布页，登录 GitHub 查看最新版本。')
       } else if (response.ok) {
@@ -45,6 +47,7 @@ export function SettingsScreen({ preferences, onChange }: {
     } catch {
       setUpdate('未能连接 GitHub，请检查网络或打开发布页。')
     } finally {
+      clearTimeout(timer)
       setChecking(false)
     }
   }
