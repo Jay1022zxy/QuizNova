@@ -1,12 +1,13 @@
+import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import type { Bank } from '../study/model'
 import { readTijingFile } from '../study/bankFile'
-import { joinPdfPages, readPageText, type PdfPageText } from './pdfLayout'
+import { joinPdfPages, readPageText, type PdfPageText, type PdfTextItem } from './pdfLayout'
 import { readWord } from './word'
 
 export type DocumentType = Exclude<Bank['source'], 'sample'>
 
 function fileType(file: File): DocumentType {
-  const extension = file.name.split('.').at(-1)?.toLowerCase()
+  const extension = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase()
   if (extension === 'pdf' || extension === 'docx') return extension
   if (extension === 'json') return 'tijing'
   if (extension === 'doc') throw new Error('请在 Word 中将 .doc 文件另存为 .docx 后导入。')
@@ -31,8 +32,20 @@ async function readPdf(bytes: ArrayBuffer, onProgress: (text: string) => void) {
     for (let index = 1; index <= pdf.numPages; index++) {
       onProgress('正在读取第 ' + index + ' / ' + pdf.numPages + ' 页…')
       const page = await pdf.getPage(index)
-      const { items } = await page.getTextContent()
-      pages.push(readPageText(items.filter(item => 'str' in item), page.view[3], page.view[1]))
+      // Some WebViews support stream readers without async iteration.
+      const stream: ReadableStream<TextContent> = page.streamTextContent()
+      const reader = stream.getReader()
+      const items: PdfTextItem[] = []
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          items.push(...value.items.filter(item => 'str' in item))
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      pages.push(readPageText(items, page.view[3], page.view[1]))
       page.cleanup()
     }
   } catch (error) {

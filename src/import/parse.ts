@@ -227,7 +227,7 @@ export function parseQuestions(text: string): DraftQuestion[] {
       if (compact.length) {
         if (answerRow && !appendix) { appendix = true; kind = undefined }
         for (const answer of compact) answers.push({ ...answer, kind, chapter })
-        current = answers.at(-1)
+        current = answers[answers.length - 1]
         if (current) current.field = 'explanation'
         continue
       }

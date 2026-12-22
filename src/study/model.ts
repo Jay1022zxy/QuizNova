@@ -125,6 +125,13 @@ export const booleanChoices: Choice[] = [
   { key: 'T', text: '正确' }, { key: 'F', text: '错误' },
 ]
 
+export function findLast<T>(items: readonly T[], matches: (item: T) => unknown): T | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]
+    if (matches(item)) return item
+  }
+}
+
 export function makeId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(3)), part => part.toString(36)).join('-')
 }
