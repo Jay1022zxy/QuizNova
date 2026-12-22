@@ -7,7 +7,7 @@ import { readWord } from './word'
 export type DocumentType = Exclude<Bank['source'], 'sample'>
 
 function fileType(file: File): DocumentType {
-  const extension = file.name.split('.').at(-1)?.toLowerCase()
+  const extension = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase()
   if (extension === 'pdf' || extension === 'docx') return extension
   if (extension === 'json') return 'tijing'
   if (extension === 'doc') throw new Error('请在 Word 中将 .doc 文件另存为 .docx 后导入。')

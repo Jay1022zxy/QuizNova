@@ -8,7 +8,7 @@ import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from '.
 import { Brand, EmptyState, InstallButton, type BankOverviewStats } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
-  createExam, createSession, deleteBankQuestions, editBankQuestion, finishExam, getWrongIds, grade, makeId, modes, moveSession, practiceView, replaceSession,
+  createExam, createSession, deleteBankQuestions, editBankQuestion, findLast, finishExam, getWrongIds, grade, makeId, modes, moveSession, practiceView, replaceSession,
   sameScope, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, type AiExplanation, type ApiUsage, type Bank, type ExamQuota, type PracticeMode,
   type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
@@ -97,7 +97,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   function start(mode: PracticeMode, from: Bank | null, count?: number, scope: PracticeScope = {}, questionId?: string) {
     const bankId = from?.id ?? null
     const matches = (item: Session) => item.bankId === bankId && item.mode === mode && sameScope(item, scope)
-    const existing = data.sessions.findLast(item => matches(item) && !item.finished && (!questionId || item.order.includes(questionId)))
+    const existing = findLast(data.sessions, item => matches(item) && !item.finished && (!questionId || item.order.includes(questionId)))
     if (existing) {
       const opened = questionId ? moveSession(existing, existing.order.indexOf(questionId)) : existing
       update(current => replaceSession(current, { ...opened, updatedAt: Date.now() }))
@@ -285,7 +285,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         }
       })}
       onSelfMark={correct => updateRound((current, live) => {
-        const last = current.attempts.filter(matches).at(-1)
+        const last = findLast(current.attempts, matches)
         if (live.retrying || last?.outcome !== 'ungraded') return current
         return { ...current, attempts: current.attempts.map(attempt => attempt === last
           ? { ...attempt, outcome: correct ? 'correct' : 'wrong' } : attempt) }

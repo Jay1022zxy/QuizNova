@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import {
-  kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
+  findLast, kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
   type ExamQuota, type PracticeMode, type PracticeScope,
   type Question, type QuestionKind, type Session, type StudyData,
 } from '../study/model'
@@ -173,7 +173,7 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
   })
   const questionNumbers = new Map(bank.questions.map((question, index) => [question.id, index + 1]))
   const runningExam = study.sessions.find(session => session.bankId === bank.id && session.exam && !session.finished)
-  const latestExam = study.sessions.findLast(session => session.bankId === bank.id && session.exam && session.finished)
+  const latestExam = findLast(study.sessions, session => session.bankId === bank.id && session.exam && session.finished)
   const examCounts = Object.fromEntries(objectiveKinds.map(kind => [kind, available.filter(question => question.kind === kind && question.answer.length).length])) as ExamQuota
   const pickedQuestions = bank.questions.filter(question => selected.has(question.id))
   const choiceOnly = pickedQuestions.every(question => question.kind === 'single' || question.kind === 'multiple')
