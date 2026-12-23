@@ -138,14 +138,16 @@ const bankModes = [
 export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, onRename, onEdit, onStartExam, onOpenSession,
   onBatchEdit, onBatchDelete }: {
   bank: Bank; study: StudyData; answered: ReadonlySet<string>; onBack: () => void
-  onStart: (mode: PracticeMode, count?: number, scope?: PracticeScope, questionId?: string) => void
+  onStart: (mode: PracticeMode, count?: number, scope?: PracticeScope, questionId?: string, shuffleOptions?: boolean) => void
   onStartExam: (scope: PracticeScope, quota: ExamQuota, minutes: number) => void; onOpenSession: (sessionId: string) => void
   onDelete: () => void; onRename: (name: string) => void; onEdit: (question: Question) => void
   onBatchEdit: (ids: ReadonlySet<string>, fields: { chapter?: string; kind?: 'single' | 'multiple' }) => void
   onBatchDelete: (ids: ReadonlySet<string>) => void
 }) {
-  const [draw, setDraw] = useState(false)
+  const [practiceSetup, setPracticeSetup] = useState<'draw' | 'shuffle'>()
+  const [shuffleOptions, setShuffleOptions] = useState(false)
   const [count, setCount] = useState(Math.min(10, bank.questions.length))
+  const drawing = practiceSetup === 'draw'
   const [limit, setLimit] = useState(30)
   const [editing, setEditing] = useState<Question>()
   const [deleting, setDeleting] = useState(false)
@@ -223,8 +225,11 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
         {bankModes.map(({ mode, icon: Icon, detail }) => {
           const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && sameScope(item, scope) && !item.finished)
           return <button className="panel mode-card" key={mode} disabled={!available.length && !session} onClick={() => {
-            if (mode === 'draw' && !session) { setCount(Math.min(10, available.length)); setDraw(true) }
-            else onStart(mode, undefined, scope)
+            if (!session && (mode === 'draw' || mode === 'shuffle')) {
+              if (mode === 'draw') setCount(Math.min(10, available.length))
+              setShuffleOptions(false)
+              setPracticeSetup(mode)
+            } else onStart(mode, undefined, scope)
           }}>
             <span className="icon-tile"><Icon size={23} /></span>
             <strong>{modes[mode]}</strong>
@@ -316,12 +321,25 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
             setBatchDialog(undefined)
           }}>确认删除</button></div>
       </Dialog>}
-      {draw && <Dialog title="抽题练习" onClose={() => setDraw(false)}>
-        <form onSubmit={event => { event.preventDefault(); onStart('draw', count, scope); setDraw(false) }}>
-          <label className="field">抽取题数<input autoFocus type="number" required min={1} max={available.length} step={1}
-            value={count || ''} onChange={event => setCount(Number(event.target.value))} /></label>
-          <p className="muted">当前范围可抽 {available.length} 道题。</p>
-          <div className="actions"><button type="submit" className="button primary">开始抽题<ArrowRight size={16} /></button></div>
+      {practiceSetup && <Dialog title={modes[practiceSetup]} onClose={() => setPracticeSetup(undefined)}>
+        <form onSubmit={event => {
+          event.preventDefault()
+          onStart(practiceSetup, drawing ? count : undefined, scope, undefined, shuffleOptions)
+          setPracticeSetup(undefined)
+        }}>
+          {drawing && <>
+            <label className="field">抽取题数<input autoFocus type="number" required min={1} max={available.length} step={1}
+              value={count || ''} onChange={event => setCount(Number(event.target.value))} /></label>
+            <p className="muted">当前范围可抽 {available.length} 道题。</p>
+          </>}
+          <label className="field">选项顺序
+            <select autoFocus={!drawing} value={shuffleOptions ? 'shuffle' : 'original'} onChange={event => setShuffleOptions(event.target.value === 'shuffle')}>
+              <option value="original">保持原顺序</option>
+              <option value="shuffle">打乱选项顺序</option>
+            </select>
+          </label>
+          {shuffleOptions && <p className="muted">含「以上都是」或「Both A and B」等选项的题目保留原顺序。解析里的选项字母可能与本轮不同，查看解析时可对照原题字母。</p>}
+          <div className="actions"><button type="submit" className="button primary">{drawing ? '开始抽题' : '开始练习'}<ArrowRight size={16} /></button></div>
         </form>
       </Dialog>}
       {examSetup && <ExamSetup counts={examCounts} onClose={() => setExamSetup(false)} onStart={(quota, minutes) => {
@@ -426,7 +444,7 @@ export function StatsScreen({ attempts, banks, wrongCount }: { attempts: Attempt
             return <div className="bank-row" key={bank.id}>
               <BankIcon source={bank.source} />
               <span className="row-copy"><strong>{bank.name}</strong><small>累计作答 {result.total} 题</small></span>
-              <b>正确率 {result.accuracy === null ? '—' : result.accuracy + '%'}</b>
+              <b>正确率 {result.accuracy === null ? '—' : result.accuracy.toFixed(1) + '%'}</b>
             </div>
           }) : <p className="muted">导入题库并练习后显示数据。</p>}
         </section>

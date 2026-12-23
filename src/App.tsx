@@ -5,11 +5,11 @@ import { SettingsScreen } from './components/SettingsScreen'
 import { PracticeScreen } from './components/PracticeScreen'
 import { ExamScreen } from './components/ExamScreen'
 import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from './components/Screens'
-import { Brand, EmptyState, InstallButton, type BankOverviewStats } from './components/ui'
+import { Brand, EmptyState, InstallButton } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
   createExam, createSession, deleteBankQuestions, editBankQuestion, findLast, finishExam, getWrongIds, grade, makeId, modes, moveSession, practiceView, replaceSession,
-  sameScope, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, type AiExplanation, type ApiUsage, type Bank, type ExamQuota, type PracticeMode,
+  sameScope, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions, type AiExplanation, type ApiUsage, type Bank, type ExamQuota, type PracticeMode,
   type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
 import { useStudy } from './study/store'
@@ -65,10 +65,8 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   const selected = session && index.get(session.order[session.position])
   const direction = preferences.slideQuestions && motion && session?.id === motion.id && session.position === motion.position
     ? motion.direction : undefined
-  const overviewStats = useMemo<BankOverviewStats | undefined>(() => selected && ({
-    bank: selected.bank, attempts: data.attempts.filter(attempt => attempt.bankId === selected.bank.id),
-  }), [selected, data.attempts])
-  const questionHistory = overviewStats?.attempts.filter(attempt => attempt.questionId === selected?.question.id) ?? []
+  const questionHistory = selected
+    ? data.attempts.filter(attempt => attempt.bankId === selected.bank.id && attempt.questionId === selected.question.id) : []
 
   function animateMove(from: Session, position: number) {
     if (preferences.slideQuestions && position !== from.position) {
@@ -94,7 +92,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     return () => window.clearInterval(timer)
   }, [runningExam])
 
-  function start(mode: PracticeMode, from: Bank | null, count?: number, scope: PracticeScope = {}, questionId?: string) {
+  function start(mode: PracticeMode, from: Bank | null, count?: number, scope: PracticeScope = {}, questionId?: string, shuffleOptions = false) {
     const bankId = from?.id ?? null
     const matches = (item: Session) => item.bankId === bankId && item.mode === mode && sameScope(item, scope)
     const existing = findLast(data.sessions, item => matches(item) && !item.finished && (!questionId || item.order.includes(questionId)))
@@ -105,11 +103,15 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       return
     }
     const collection = mode === 'wrong' ? wrong : mode === 'unsure' ? new Set(data.unsure) : new Set(data.favorites)
-    const ids = from ? selectQuestions(from.questions, scope, answeredIds)
-      .filter(question => (mode !== 'wrong' && mode !== 'unsure' && mode !== 'favorite') || collection.has(question.id)).map(question => question.id)
-      : [...collection].filter(questionId => index.has(questionId))
+    const questions = from && selectQuestions(from.questions, scope, answeredIds)
+      .filter(question => (mode !== 'wrong' && mode !== 'unsure' && mode !== 'favorite') || collection.has(question.id))
+    const ids = questions ? questions.map(question => question.id) : [...collection].filter(questionId => index.has(questionId))
     if (!ids.length) return
     const created = createSession(ids, mode, bankId, count, scope)
+    if ((mode === 'shuffle' || mode === 'draw') && shuffleOptions && questions) {
+      const included = new Set(created.order)
+      created.optionOrder = shufflePracticeOptions(questions.filter(question => included.has(question.id)))
+    }
     const started = questionId ? moveSession(created, created.order.indexOf(questionId)) : created
     update(current => ({
       ...current, sessions: [...current.sessions.filter(item => !matches(item)), started],
@@ -164,7 +166,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     go('bank/' + imported.id)
   }} />
   else if (page === 'bank' && bank) content = <BankScreen key={bank.id} bank={bank} study={data} answered={answeredIds} onBack={() => go('library')}
-    onStart={(mode, count, scope, questionId) => start(mode, bank, count, scope, questionId)}
+    onStart={(mode, count, scope, questionId, shuffleOptions) => start(mode, bank, count, scope, questionId, shuffleOptions)}
     onStartExam={(scope, quota, minutes) => startExam(bank, scope, quota, minutes)} onOpenSession={id => go('practice/' + id)}
     onRename={name => update(current => ({
       ...current, banks: current.banks.map(item => item.id === bank.id ? { ...item, name } : item),
@@ -202,7 +204,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       resumable={bankId => data.sessions.some(item => item.mode === page && item.bankId === bankId && !item.finished)} />
   } else if (page === 'practice' && session?.exam && selected) {
     content = <ExamScreen key={session.id} session={session} question={selected.question} title={selected.bank.name}
-      attempts={sessionResults(session, data.attempts)} overviewStats={overviewStats} direction={direction}
+      attempts={sessionResults(session, data.attempts)} direction={direction}
       questionHistory={questionHistory} onClose={() => go('bank/' + selected.bank.id)}
       onJump={position => {
         update(current => {
@@ -239,7 +241,7 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       })
     }
     content = <PracticeScreen key={session.id + '/' + question.id} session={session} attempts={attempts} title={title} question={question}
-      overviewStats={overviewStats} direction={direction} questionHistory={questionHistory}
+      direction={direction} questionHistory={questionHistory}
       favorite={data.favorites.includes(question.id)} note={data.notes[question.id] ?? ''}
       unsure={data.unsure.includes(question.id)} onUnsure={() => update(current => ({
         ...current, unsure: current.unsure.includes(question.id)
