@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deserializeBank, readTijingFile, restoreBackup, restoreBankRecords, serializeBackup, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
-import { createExam, deleteBankQuestions, finishExam, getWrongIds, moveSession, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults } from '../src/study/model.ts'
+import { createExam, createSession, deleteBankQuestions, finishExam, getWrongIds, grade, moveSession, practiceChoices, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions } from '../src/study/model.ts'
 import type { Bank, StudyData } from '../src/study/model'
 
 const bank: Bank = {
@@ -78,6 +78,39 @@ test('带记录的题库可续做进行中的重做', () => {
   const restored = restoreBankRecords(backup.records, 'copy', new Map([['q2', 'new2']]), () => 'copy-round')
   assert.equal(restored.sessions[0].retrying, true)
   assert.equal(restored.attempts[0].outcome, 'correct')
+})
+
+test('随机练习重排普通选项，保留引用原字母或顺序的题目', () => {
+  const choice: Bank['questions'][number] = {
+    id: 'choice', kind: 'multiple', prompt: '选择正确答案',
+    choices: [{ key: 'A', text: '第一项' }, { key: 'B', text: '第二项' }, { key: 'C', text: '第三项' }],
+    answer: ['A', 'B'], explanation: '原题 A、B 正确',
+  }
+  const referenceQuestions = ['以上都是', 'both a and b', 'Both (A) and (B)', 'A 和 B 都正确'].map((text, index) => ({
+    ...choice, id: 'ref' + index, choices: [...choice.choices, { key: 'D', text }],
+  }))
+  const optionOrder = shufflePracticeOptions([choice, ...referenceQuestions, bank.questions[0]])
+  assert.deepEqual(Object.keys(optionOrder), [choice.id])
+  assert.deepEqual([...optionOrder[choice.id]].sort(), ['A', 'B', 'C'])
+  const order = ['C', 'A', 'B']
+  const displayed = practiceChoices(choice, order)
+  assert.deepEqual(displayed.map(({ label, key, sourceIndex }) => [label, key, sourceIndex]),
+    [['A', 'C', 2], ['B', 'A', 0], ['C', 'B', 1]])
+  assert.equal(grade(choice, displayed.slice(1).map(option => option.key)), 'correct')
+  assert.deepEqual(practiceChoices(referenceQuestions[1], order).map(option => option.key), ['A', 'B', 'C', 'D'])
+  assert.deepEqual(practiceChoices(choice).map(option => option.key), ['A', 'B', 'C'])
+
+  for (const mode of ['shuffle', 'draw'] as const) {
+    const session = { ...createSession([choice.id], mode, bank.id), optionOrder: { [choice.id]: order }, draft: ['A'] }
+    const imported = deserializeBank(serializeBank({ ...bank, questions: [choice] }, { ...study, sessions: [session], attempts: [], favorites: [], notes: {} }))
+    assert.ok(imported.records)
+    assert.deepEqual(imported.questions[0].choices, choice.choices)
+    assert.deepEqual(imported.questions[0].answer, choice.answer)
+    const restored = restoreBankRecords(imported.records, 'copy', new Map([[choice.id, 'new-choice']]), () => 'new-round')
+    assert.deepEqual(restored.sessions[0].mode, mode)
+    assert.deepEqual(restored.sessions[0].optionOrder, { 'new-choice': order })
+    assert.deepEqual(restored.sessions[0].draft, ['A'])
+  }
 })
 
 test('从总览跳走时保存各题草稿和重做状态，导出后可恢复', () => {

@@ -3,9 +3,9 @@ import {
   CircleX, ClipboardList, Flag, Grid3X3, Languages, Lightbulb, PencilLine, RotateCcw, Star,
 } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react'
-import { grade, kinds, modes, practiceView, summarize, type AiExplanation, type Attempt, type PracticeView, type Question, type Session } from '../study/model'
+import { grade, kinds, modes, practiceChoices, practiceView, summarize, type AiExplanation, type Attempt, type PracticeView, type Question, type Session } from '../study/model'
 import { QuestionEditDialog } from './QuestionEditor'
-import { QuestionAttemptStats, QuestionOverview, type BankOverviewStats } from './ui'
+import { QuestionAttemptStats, QuestionOverview } from './ui'
 import { useQuestionSwipe } from './useQuestionSwipe'
 import { useQuestionTranslation } from './useQuestionTranslation'
 import { usesAndroidTranslation } from '../study/translation'
@@ -17,9 +17,9 @@ function AiCost({ cost }: { cost: number | null }) {
     : <><span>本题约 ¥{cost.toFixed(5)}</span>，以 DeepSeek 账单为准。</>}</p>
 }
 
-function Explanation({ question, note, generated, sectionRef, onNote, onEditStart }: {
+function Explanation({ question, note, generated, originalLabels, sectionRef, onNote, onEditStart }: {
   question: Question; note: string; onNote: (value: string) => void; onEditStart: () => void
-  generated?: AiExplanation; sectionRef: Ref<HTMLElement>
+  generated?: AiExplanation; originalLabels: string; sectionRef: Ref<HTMLElement>
 }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(note)
@@ -31,6 +31,7 @@ function Explanation({ question, note, generated, sectionRef, onNote, onEditStar
           <PencilLine size={15} />{note ? '编辑笔记' : question.explanation ? '补充笔记' : '添加解析'}
         </button>}
       </div>
+      {originalLabels && (question.explanation || note) && <p className="muted">{originalLabels}</p>}
       {question.explanation && <p className="question-text">{question.explanation}</p>}
       {generated && <AiCost cost={generated.cost} />}
       {!question.explanation && !note && !editing && <p className="muted">这道题暂时没有解析。</p>}
@@ -67,7 +68,6 @@ interface PracticeProps {
   delayMs: number
   hasApiKey: boolean
   aiExplanation?: AiExplanation
-  overviewStats?: BankOverviewStats
   direction?: 'next' | 'previous'
   questionHistory: Attempt[]
   onClose: () => void
@@ -90,7 +90,7 @@ interface PracticeProps {
 }
 
 export function PracticeScreen({
-  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, overviewStats,
+  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation,
   direction, questionHistory, onClose, onStats,
   onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onViewChange, onSettings, onExplain, onJump, onNext, onRedo, onRestart,
 }: PracticeProps) {
@@ -137,7 +137,7 @@ export function PracticeScreen({
         {!memorizing && <div className="summary-numbers">
           <div><strong>{result.total}</strong><span>作答</span></div>
           <div><strong>{result.correct}</strong><span>答对</span></div>
-          <div><strong>{result.accuracy === null ? '—' : result.accuracy + '%'}</strong><span>正确率</span></div>
+          <div><strong>{result.accuracy === null ? '—' : result.accuracy.toFixed(1) + '%'}</strong><span>正确率</span></div>
         </div>}
         <div className="actions centered">
           {!memorizing && <button className="button secondary" onClick={onStats}>查看学习统计</button>}
@@ -182,9 +182,14 @@ export function PracticeScreen({
 
   const selection = memorizing ? [] : attempt?.response ?? session.draft
   const isText = question.kind === 'text'
+  const optionOrder = session.optionOrder?.[question.id]
+  const choices = practiceChoices(question, optionOrder)
+  const originalLabels = choices.some(choice => choice.label !== choice.key)
+    ? '原题选项对应本轮：' + choices.map(choice => choice.key + ' → ' + choice.label).join('，') : ''
   const answerText = isText ? question.answer[0] : question.kind === 'boolean'
     ? question.choices.find(option => option.key === question.answer[0])?.text
-    : question.answer.join('、')
+    : originalLabels ? choices.filter(choice => question.answer.includes(choice.key)).map(choice => choice.label).join('、')
+      : question.answer.join('、')
   const last = session.position + 1 === session.order.length
   const finishMemo = memorizing && session.mode === 'memorize'
   const progress = memorizing ? session.position + 1 : attempts.length
@@ -244,13 +249,14 @@ export function PracticeScreen({
             placeholder="写下你的答案…" onChange={event => onDraft([event.target.value])} /></label>
           : <div className="options" role="group" aria-label={memorizing ? '背题选项' : '答题选项'}>
             {question.kind === 'multiple' && !memorizing && !answered && <p className="muted">选择所有正确选项，然后提交。</p>}
-            {question.choices.map((option, index) => {
+            {choices.map(option => {
               const picked = selection.includes(option.key)
               const correct = showSolution && question.answer.includes(option.key)
               const wrong = answered && picked && question.answer.length > 0 && !correct
               const style = correct ? ' correct' : wrong ? ' incorrect' : picked ? ' picked' : ''
-              const copy = <><span className="option-key" aria-hidden={question.kind === 'boolean' || undefined}>{question.kind === 'boolean' ? (option.key === 'T' ? '✓' : '×') : option.key}</span>
-                <span className="option-copy">{option.text}{translation.result?.[index + 1] && <span className="option-translation" lang="zh">{translation.result[index + 1]}</span>}</span>
+              const translated = translation.result?.[option.sourceIndex + 1]
+              const copy = <><span className="option-key" aria-hidden={question.kind === 'boolean' || undefined}>{question.kind === 'boolean' ? (option.key === 'T' ? '✓' : '×') : option.label}</span>
+                <span className="option-copy">{option.text}{translated && <span className="option-translation" lang="zh">{translated}</span>}</span>
                 {correct && <CircleCheck size={20} aria-label="正确选项" />}{wrong && <CircleX size={20} aria-label="选错" />}</>
               return memorizing ? <div key={option.key} className={'option' + style}>{copy}</div>
                 : <button key={option.key} className={'option' + style} disabled={answered} aria-pressed={picked} onClick={() => choose(option.key)}>{copy}</button>
@@ -280,12 +286,13 @@ export function PracticeScreen({
         </div>}
         {showSolution && <div className="solution-details">
           {reveal && <p className="result-band"><strong>{answerText ? `${isText ? '参考答案' : '正确答案'}：${answerText}` : '这道题暂未设置参考答案。'}</strong></p>}
-          <Explanation question={question} note={note} generated={aiExplanation} sectionRef={explanationPanel}
+          <Explanation question={question} note={note} generated={aiExplanation} originalLabels={originalLabels} sectionRef={explanationPanel}
             onNote={onNote} onEditStart={() => setAdvancing(false)} />
         </div>}
         {showAi && !(showSolution && aiExplanation) && <section className="explanation ai-explanation" ref={aiPanel} aria-live="polite">
           <div className="panel-heading"><h3><Lightbulb size={19} />AI 解析</h3></div>
-          {aiExplanation ? <><p className="question-text">{aiExplanation.text}</p><AiCost cost={aiExplanation.cost} /></>
+          {aiExplanation ? <>{originalLabels && <p className="muted">{originalLabels}</p>}
+            <p className="question-text">{aiExplanation.text}</p><AiCost cost={aiExplanation.cost} /></>
             : pending ? <p className="muted" role="status">正在生成解析…</p>
               : !hasApiKey ? <p>请先填写 DeepSeek API Key。<button className="text-button" onClick={onSettings}>打开设置</button></p>
                 : aiError && <p>{aiError}<button className="text-button" onClick={() => void openAi()}>重试</button></p>}
@@ -310,8 +317,8 @@ export function PracticeScreen({
           {last && finishMemo ? '完成背题' : last && answered ? result.total < session.order.length ? '继续未答题' : '完成练习' : '下一题'}<ArrowRight size={18} />
         </button>
       </div>
-      {overview && <QuestionOverview order={session.order} position={session.position} attempts={memorizing ? undefined : attempts} memorizing={memorizing}
-        bankStats={overviewStats} onRestart={memorizing ? undefined : onRestart}
+      {overview && <QuestionOverview mode={session.mode} order={session.order} position={session.position} attempts={attempts}
+        memorizing={memorizing} onRestart={memorizing ? undefined : onRestart}
         onClose={() => setOverview(false)} onJump={position => { if (position !== session.position) onJump(position) }} />}
       {editing && <QuestionEditDialog question={question} onSave={onEdit} onClose={() => setEditing(false)} />}
     </div>

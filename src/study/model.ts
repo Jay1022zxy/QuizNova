@@ -45,6 +45,7 @@ export interface Session extends PracticeScope {
   updatedAt: number
   retrying?: boolean
   parked?: Record<string, PendingAnswer>
+  optionOrder?: Record<string, string[]>
   answersHidden?: boolean
   view?: PracticeView
   exam?: { endsAt: number; responses: Record<string, string[]> }
@@ -136,7 +137,7 @@ export function makeId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(3)), part => part.toString(36)).join('-')
 }
 
-function shuffle(ids: string[]) {
+function shuffle(ids: readonly string[]) {
   const order = [...ids]
   for (let index = order.length - 1; index > 0; index--) {
     const swapIndex = Math.floor(Math.random() * (index + 1))
@@ -145,6 +146,31 @@ function shuffle(ids: string[]) {
     order[swapIndex] = current
   }
   return order
+}
+
+const relativeOptions = /^(?:(?:以上|上述|前述|以下|下列)(?:都|均|全|皆|各项|选项)|(?:all|none) of the (?:above|below)\b)/i
+const letterReferences = /\b(?:both|neither)\s+(?:options?\s+)?\(?[a-h]\)?\s+(?:and|nor)\s+\(?[a-h]\b|^[A-H]\s*(?:和|与|及|、)\s*[A-H]\s*(?:选项)?(?:都|均|全|皆|正确|错误|$)/i
+
+function canShuffleOptions(question: Question) {
+  return (question.kind === 'single' || question.kind === 'multiple') &&
+    !question.choices.some(({ text }) => relativeOptions.test(text.trim()) || letterReferences.test(text.trim()))
+}
+
+export function shufflePracticeOptions(questions: readonly Question[]) {
+  return Object.fromEntries(questions
+    .filter(canShuffleOptions)
+    .map(question => [question.id, shuffle(question.choices.map(choice => choice.key))]))
+}
+
+export function practiceChoices(question: Question, order?: readonly string[]) {
+  if (!order || !canShuffleOptions(question)) {
+    return question.choices.map((choice, index) => ({ ...choice, label: choice.key, sourceIndex: index }))
+  }
+  const orderedKeys = [...order, ...question.choices.map(choice => choice.key).filter(key => !order.includes(key))]
+  return orderedKeys.flatMap(key => {
+    const sourceIndex = question.choices.findIndex(choice => choice.key === key)
+    return sourceIndex === -1 ? [] : [{ ...question.choices[sourceIndex], sourceIndex }]
+  }).map((choice, index) => ({ ...choice, label: String.fromCharCode(65 + index) }))
 }
 
 export function createSession(ids: string[], mode: PracticeMode, bankId: string | null, count = ids.length, scope: PracticeScope = {}): Session {
@@ -299,6 +325,7 @@ function keepQuestionsInBanks(data: StudyData, banks: Bank[]): StudyData {
     return [{ ...session, order, position, parked,
       draft: sameQuestion ? session.draft : pending?.draft ?? [],
       retrying: sameQuestion ? session.retrying : pending?.retrying,
+      ...(session.optionOrder && { optionOrder: filterRecords(session.optionOrder) }),
       ...(session.exam && { exam: { ...session.exam, responses: filterRecords(session.exam.responses) } }),
     }]
   })
@@ -326,7 +353,7 @@ export function summarize(attempts: Attempt[]) {
     if (attempt.outcome === 'correct') correct++
     if (attempt.outcome === 'wrong') wrong++
   }
-  return { total: attempts.length, correct, wrong, accuracy: correct + wrong ? Math.round(correct * 100 / (correct + wrong)) : null }
+  return { total: attempts.length, correct, wrong, accuracy: correct + wrong ? correct * 100 / (correct + wrong) : null }
 }
 
 export function recentDays(attempts: Attempt[], today = new Date()) {

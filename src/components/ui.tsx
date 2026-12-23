@@ -3,7 +3,7 @@ import {
   Check, ChevronRight, CircleCheck, CircleHelp, CircleX, FileText, Flag, RotateCcw, Square, SquareCheck, Star, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { recentDays, summarize, type Attempt, type Bank } from '../study/model'
+import { modes, recentDays, summarize, type Attempt, type Bank, type PracticeMode } from '../study/model'
 import { useLongPress } from './useLongPress'
 
 export const logoUrl = new URL('icons/icon-192.png', document.baseURI).href
@@ -60,8 +60,8 @@ export function CollectionTile({ type, total, onOpen }: { type: keyof typeof col
   </button>
 }
 
-export function AccuracyCard({ attempts, onOpen }: { attempts: Attempt[]; onOpen?: () => void }) {
-  const { total, accuracy } = summarize(attempts)
+export function AccuracyCard({ attempts, roundAnswered, onOpen }: { attempts: Attempt[]; roundAnswered?: number; onOpen?: () => void }) {
+  const { accuracy } = summarize(attempts)
   return (
     <section className="panel accuracy-card">
       <div className="panel-heading">
@@ -69,8 +69,8 @@ export function AccuracyCard({ attempts, onOpen }: { attempts: Attempt[]; onOpen
         {onOpen && <button className="text-button muted-button" onClick={onOpen} aria-label="查看学习统计"><ChevronRight size={19} /></button>}
       </div>
       <div className="accuracy-numbers">
-        <div><span>累计作答</span><strong>{total}<small>题</small></strong></div>
-        <div><span>正确率</span><strong>{accuracy ?? '—'}{accuracy !== null && <small>%</small>}</strong></div>
+        <div><span>{roundAnswered === undefined ? '累计作答' : '本轮作答'}</span><strong>{roundAnswered ?? attempts.length}<small>题</small></strong></div>
+        <div><span>{roundAnswered === undefined ? '正确率' : '本轮正确率'}</span><strong>{accuracy?.toFixed(1) ?? '—'}{accuracy !== null && <small>%</small>}</strong></div>
       </div>
     </section>
   )
@@ -123,26 +123,25 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
   )
 }
 
-export interface BankOverviewStats { bank: Bank; attempts: Attempt[] }
-
 export function QuestionAttemptStats({ attempts }: { attempts: Attempt[] }) {
-  const { total, correct, wrong } = summarize(attempts)
-  const rate = correct + wrong ? (correct * 100 / (correct + wrong)).toFixed(2) + '%' : '—'
+  const { total, accuracy } = summarize(attempts)
+  const rate = accuracy === null ? '—' : accuracy.toFixed(1) + '%'
   return <p className="question-attempt-stats"><span>本题作答 {total} 次</span><span>正确率 {rate}</span></p>
 }
 
-export function QuestionOverview({ order, position, attempts, answers, memorizing, bankStats, onClose, onJump, onRestart }: {
-  order: string[]; position: number; attempts?: Attempt[]; answers?: ReadonlySet<string>
+export function QuestionOverview({ mode, order, position, attempts, answers, memorizing, onClose, onJump, onRestart }: {
+  mode: PracticeMode; order: string[]; position: number; attempts?: Attempt[]; answers?: ReadonlySet<string>
   memorizing?: boolean
-  bankStats?: BankOverviewStats
   onClose: () => void; onJump: (position: number) => void
   onRestart?: () => void
 }) {
   const currentNumber = useRef<HTMLButtonElement>(null)
   const [showStats, setShowStats] = useState(false)
   const [confirmRestart, setConfirmRestart] = useState(false)
-  const outcomes = new Map(attempts?.map(attempt => [attempt.questionId, attempt.outcome]))
-  const result = attempts && summarize(attempts)
+  const outcomes = new Map(memorizing ? undefined : attempts?.map(attempt => [attempt.questionId, attempt.outcome]))
+  const result = !memorizing && attempts ? summarize(attempts) : undefined
+  const answeredCount = attempts?.length ?? answers?.size ?? 0
+  const statsTitle = modes[mode] + '统计'
   useEffect(() => { if (!showStats && !confirmRestart) currentNumber.current?.scrollIntoView({ block: 'nearest' }) }, [showStats, confirmRestart])
   if (confirmRestart && onRestart) return <Dialog title="本轮重刷？" onClose={onClose}>
     <p>从第 1 题重新开始，清除本轮已答标记和草稿。历史作答、正确率、错题、收藏、待巩固、解析和笔记都会保留。</p>
@@ -151,14 +150,14 @@ export function QuestionOverview({ order, position, attempts, answers, memorizin
       <button className="button primary" onClick={onRestart}>确认重刷</button>
     </div>
   </Dialog>
-  if (showStats && bankStats) {
-    const solved = new Set(bankStats.attempts.map(attempt => attempt.questionId)).size
-    return <Dialog title="本题库统计" onClose={onClose}>
-      <div className="bank-overview-stats">
+  if (showStats) {
+    const roundAttempts = attempts ?? []
+    return <Dialog title={statsTitle} onClose={onClose}>
+      <div className="round-overview-stats">
         <button className="text-button" onClick={() => setShowStats(false)}><ArrowLeft size={16} />返回题目总览</button>
-        <p>{bankStats.bank.name} · 已做 {solved} / {bankStats.bank.questions.length} 题</p>
-        <AccuracyCard attempts={bankStats.attempts} />
-        <WeekChart key={bankStats.bank.id} attempts={bankStats.attempts} />
+        <p>本轮已答 {answeredCount} / {order.length} 题</p>
+        <AccuracyCard attempts={roundAttempts} roundAnswered={answeredCount} />
+        <WeekChart attempts={roundAttempts} />
       </div>
     </Dialog>
   }
@@ -167,11 +166,11 @@ export function QuestionOverview({ order, position, attempts, answers, memorizin
       {result && <><span className="overview-correct"><CircleCheck size={18} />答对 {result.correct}</span>
         <span className="overview-wrong"><CircleX size={18} />答错 {result.wrong}</span></>}
       {memorizing ? <span>当前第 {position + 1} / {order.length} 题</span>
-        : <span>已答 {result?.total ?? answers?.size ?? 0} / {order.length}</span>}
+        : <span>已答 {answeredCount} / {order.length}</span>}
     </div>
-    {bankStats && <button className="text-button overview-bank-link" onClick={() => setShowStats(true)}>
-      <ChartNoAxesColumnIncreasing size={16} />本题库统计
-    </button>}
+    <button className="text-button overview-stats-link" onClick={() => setShowStats(true)}>
+      <ChartNoAxesColumnIncreasing size={16} />{statsTitle}
+    </button>
     <div className="overview-numbers">
       {order.map((id, index) => {
         const outcome = outcomes.get(id) ?? (answers?.has(id) ? 'ungraded' : undefined)

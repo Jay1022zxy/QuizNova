@@ -500,9 +500,9 @@ textarea { resize: vertical; line-height: 1.5; }
 .translation-badge { padding: 3px 5px; background: #fff; border-radius: 4px; }
 .translation-badge img { display: block; max-width: 100%; height: auto; }
 .solution-details { display: grid; gap: 11px; margin-top: 11px; }
-.overview-bank-link { margin-bottom: 6px; }
-.bank-overview-stats { display: grid; justify-items: stretch; gap: 11px; }
-.bank-overview-stats > .text-button { justify-self: start; }
+.overview-stats-link { margin-bottom: 6px; }
+.round-overview-stats { display: grid; justify-items: stretch; gap: 11px; }
+.round-overview-stats > .text-button { justify-self: start; }
 .question-card h1 { font-size: calc(clamp(20px, 3.2vw, 27px) * var(--reading-scale)); margin: 10px 0 20px; letter-spacing: -.025em; font-weight: 740; }
 .response-field textarea { font-size: max(16px, calc(16px * var(--reading-scale))); }
 .options { display: grid; gap: 9px; }

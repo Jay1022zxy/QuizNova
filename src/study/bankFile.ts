@@ -109,7 +109,7 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
   })
   const sessions = value.sessions.map((session: unknown) => {
     if (!isRecord(session)) throw new Error(invalid)
-    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, chapter, unansweredOnly, exam, answersHidden, view } = session
+    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, optionOrder, chapter, unansweredOnly, exam, answersHidden, view } = session
     if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw' && mode !== 'wrong' &&
         mode !== 'favorite' && mode !== 'unsure' && mode !== 'exam' && mode !== 'memorize') ||
         !strings(order) || new Set(order).size !== order.length || !order.every(id => ids.has(id)) ||
@@ -128,6 +128,16 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
           (answer.retrying !== undefined && typeof answer.retrying !== 'boolean')) throw new Error(invalid)
       return [questionId, { draft: answer.draft, retrying: answer.retrying }] as const
     }))
+    let savedOptionOrder: Session['optionOrder']
+    if (optionOrder !== undefined) {
+      if ((mode !== 'shuffle' && mode !== 'draw') || !isRecord(optionOrder)) throw new Error(invalid)
+      const questionIds = new Set(order)
+      savedOptionOrder = Object.fromEntries(Object.entries(optionOrder).map(([questionId, keys]) => {
+        if (!questionIds.has(questionId) || !strings(keys) || new Set(keys).size !== keys.length ||
+            !keys.every(key => /^[A-H]$/.test(key))) throw new Error(invalid)
+        return [questionId, keys] as const
+      }))
+    }
     let timing: Session['exam']
     if (mode === 'exam') {
       if (!isRecord(exam) || typeof exam.endsAt !== 'number' || !Number.isFinite(exam.endsAt) || !isRecord(exam.responses)) throw new Error(invalid)
@@ -140,6 +150,7 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
     return { id, mode, order, position, draft, finished, updatedAt, ...(retrying && { retrying }),
       ...(kind && { kind }), ...(chapter && { chapter }), ...(unansweredOnly && { unansweredOnly }),
       ...(answersHidden && { answersHidden }), ...(view && { view }),
+      ...(savedOptionOrder && { optionOrder: savedOptionOrder }),
       ...(pending && { parked: pending }), ...(timing && { exam: timing }) } satisfies Omit<Session, 'bankId'>
   })
   const attempts = value.attempts.map((attempt: unknown) => {
@@ -268,6 +279,7 @@ function restoreSessions(sessions: BankRecords['sessions'], bankId: string | nul
       draft: sameQuestion ? session.draft : pending?.draft ?? [],
       ...(!sameQuestion && (session.retrying || pending?.retrying) && { retrying: Boolean(pending?.retrying) }),
       ...(parked && { parked }),
+      ...(session.optionOrder && { optionOrder: remap(session.optionOrder) }),
       ...(session.exam && { exam: { ...session.exam, responses: remap(session.exam.responses) } }),
     }]
   })
