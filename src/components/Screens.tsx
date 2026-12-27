@@ -1,10 +1,10 @@
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Download, ListOrdered, PencilLine,
-  Play, Search, Shuffle, Target, Timer, Trash2, Upload,
+  Pin, Play, Search, Shuffle, Target, Timer, Trash2, Upload,
 } from 'lucide-react'
 import { useState } from 'react'
 import {
-  findLast, kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
+  findLast, homeBankLimit, homeBanks, kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
   type ExamQuota, type PracticeMode, type PracticeScope,
   type Question, type QuestionKind, type Session, type StudyData,
 } from '../study/model'
@@ -17,7 +17,8 @@ import { useLongPress } from './useLongPress'
 export function Dashboard({ data, active, wrongCount, go, onStart }: {
   data: StudyData; active?: Session; wrongCount: number; go: (path: string) => void; onStart: (bank: Bank) => void
 }) {
-  const bank = active ? data.banks.find(item => item.id === active.bankId) : data.banks[0]
+  const visibleBanks = homeBanks(data)
+  const bank = active ? data.banks.find(item => item.id === active.bankId) : visibleBanks[0]
   const answered = active ? active.exam ? Object.keys(active.exam.responses).length : sessionResults(active, data.attempts).length : 0
   const memorizing = active && practiceView(active) === 'memorize'
   const costs = summarizeApiCosts(data.apiUsage.map(entry => entry.cost))
@@ -45,16 +46,25 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
               {active ? memorizing ? '继续背题' : '继续答题' : bank ? '开始答题' : '导入题库'}<ArrowRight size={17} />
             </button>
           </div>
-          <BookOpen className="hero-mark" size={118} strokeWidth={1} aria-hidden="true" />
+          <svg className="hero-mark" viewBox="0 0 160 160" aria-hidden="true">
+            <path d="M26 36h90v108H26z" fill="currentColor" opacity=".42" transform="rotate(-12 71 90)" />
+            <g transform="rotate(11 88 81)">
+              <rect x="42" y="21" width="91" height="116" rx="12" fill="var(--hero-action)" />
+              <path d="M60 45h40M60 59h54M60 71h33" stroke="var(--hero-action-text)" opacity=".5" strokeWidth="5" strokeLinecap="round"/>
+              <circle cx="106" cy="108" r="19" fill="var(--hero-action-text)" />
+              <path d="m97 108 6 6 12-13" fill="none" stroke="var(--hero-action)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+            </g>
+            <path d="m32 8 3 10 10 3-10 3-3 10-3-10-10-3 10-3zM145 100l2 7 7 2-7 2-2 7-2-7-7-2 7-2z" fill="#ffda85"/>
+          </svg>
         </section>
         <div className="dashboard-overview">
           <AccuracyCard attempts={data.attempts} onOpen={() => go('stats')} />
-          <section className="panel api-cost-card">
-            <div className="panel-heading"><h2>DeepSeek API 费用</h2><strong>约 ¥{costs.total.toFixed(5)}</strong></div>
+          <details className="panel api-cost-card">
+            <summary>DeepSeek API 费用<strong>约 ¥{costs.total.toFixed(5)}</strong><ChevronDown size={16}/></summary>
             <p className="muted">导入 ¥{imports.total.toFixed(5)} · AI 解析 ¥{explanations.total.toFixed(5)}</p>
             {costs.unpriced > 0 && <p className="muted">{costs.unpriced} 次调用未返回用量</p>}
             <p className="muted">按题境记录的用量估算，以 DeepSeek 账单为准。</p>
-          </section>
+          </details>
         </div>
         <div className="dashboard-shortcuts">
           <CollectionTile type="wrong" total={wrongCount} onOpen={() => go('wrong')} />
@@ -67,7 +77,7 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
             <button className="text-button" onClick={() => go('library')}>查看全部<ChevronRight size={16} /></button>
           </div>
           {data.banks.length
-            ? data.banks.slice(0, 3).map(item => <BankRow key={item.id} bank={item} onOpen={() => go('bank/' + item.id)} />)
+            ? visibleBanks.map(item => <BankRow key={item.id} bank={item} onOpen={() => go('bank/' + item.id)} />)
             : <p className="muted">已导入的题库会显示在这里。</p>}
         </section>
       </div>
@@ -75,10 +85,12 @@ export function Dashboard({ data, active, wrongCount, go, onStart }: {
   )
 }
 
-export function Library({ study, go, onDelete }: {
+export function Library({ study, go, onDelete, onTogglePin }: {
+  onTogglePin: (id: string) => void
   study: StudyData; go: (path: string) => void; onDelete: (ids: ReadonlySet<string>) => void
 }) {
   const { banks } = study
+  const pinnedCount = banks.filter(bank => bank.pinned).length
   const [selected, setSelected] = useState<Set<string>>()
   const [exporting, setExporting] = useState<'all' | 'selected'>()
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -103,10 +115,19 @@ export function Library({ study, go, onDelete }: {
       </div>
       {banks.length
         ? <section className="panel library-panel">
-          {!selected && <div className="library-management"><button className="text-button" onClick={() => setSelected(new Set())}>批量管理</button></div>}
-          {banks.map(bank => <BankRow key={bank.id} bank={bank} selected={selected?.has(bank.id)}
-            onOpen={() => selected ? selectBank(bank.id) : go('bank/' + bank.id)}
-            onHold={selected ? undefined : () => setSelected(new Set([bank.id]))} />)}
+          {!selected && <div className="library-management">
+            <span className="muted" role="status">首页置顶 {pinnedCount} / {homeBankLimit}{pinnedCount >= homeBankLimit && ' · 已满'}</span>
+            <button className="text-button" onClick={() => setSelected(new Set())}>批量管理</button>
+          </div>}
+          {banks.map(bank => <div className="library-row" key={bank.id}>
+            <BankRow bank={bank} selected={selected?.has(bank.id)}
+              onOpen={() => selected ? selectBank(bank.id) : go('bank/' + bank.id)}
+              onHold={selected ? undefined : () => setSelected(new Set([bank.id]))} />
+            {!selected && <button className="icon-button pin-bank" aria-pressed={!!bank.pinned}
+              aria-label={bank.name + (bank.pinned ? '取消置顶' : '置顶到首页')}
+              title={bank.pinned ? '取消置顶' : '置顶到首页'} disabled={!bank.pinned && pinnedCount >= homeBankLimit}
+              onClick={() => onTogglePin(bank.id)}><Pin size={18} fill={bank.pinned ? 'currentColor' : 'none'} /></button>}
+          </div>)}
         </section>
         : <EmptyState title="还没有题库" detail="导入带题目和答案的 PDF 或 Word 文件。" action={
           <button className="button primary" onClick={() => go('import')}><Download size={18} />导入题库</button>
@@ -131,8 +152,8 @@ export function Library({ study, go, onDelete }: {
 
 const bankModes = [
   { mode: 'ordered', icon: ListOrdered, detail: '按题库原顺序作答' },
-  { mode: 'shuffle', icon: Shuffle, detail: '打乱全部题目，不重复' },
-  { mode: 'draw', icon: Target, detail: '随机抽取指定数量的题目' },
+  { mode: 'shuffle', icon: Shuffle, detail: '随机出题，不重复' },
+  { mode: 'draw', icon: Target, detail: '自选题数，随机抽取' },
 ] as const
 
 export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, onRename, onEdit, onStartExam, onOpenSession,
@@ -206,6 +227,7 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
       </div>
       <section className="panel question-list practice-filters">
         <div className="panel-heading"><h2>练习范围</h2><span className="muted">已做 {solvedCount} / {cohort.length} 题</span></div>
+        <progress aria-label="已做题目" max={cohort.length || 1} value={solvedCount} />
         <div className="filter-fields">
           {chapters.length > 0 && <label className="field">章节
             <select value={scope.chapter ?? ''} onChange={event => changeScope({ chapter: event.target.value || undefined })}>
@@ -322,23 +344,26 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
           }}>确认删除</button></div>
       </Dialog>}
       {practiceSetup && <Dialog title={modes[practiceSetup]} onClose={() => setPracticeSetup(undefined)}>
-        <form onSubmit={event => {
+        <form className="practice-setup" onSubmit={event => {
           event.preventDefault()
           onStart(practiceSetup, drawing ? count : undefined, scope, undefined, shuffleOptions)
           setPracticeSetup(undefined)
         }}>
-          {drawing && <>
-            <label className="field">抽取题数<input autoFocus type="number" required min={1} max={available.length} step={1}
-              value={count || ''} onChange={event => setCount(Number(event.target.value))} /></label>
-            <p className="muted">当前范围可抽 {available.length} 道题。</p>
-          </>}
-          <label className="field">选项顺序
-            <select autoFocus={!drawing} value={shuffleOptions ? 'shuffle' : 'original'} onChange={event => setShuffleOptions(event.target.value === 'shuffle')}>
-              <option value="original">保持原顺序</option>
-              <option value="shuffle">打乱选项顺序</option>
-            </select>
-          </label>
-          {shuffleOptions && <p className="muted">含「以上都是」或「Both A and B」等选项的题目保留原顺序。解析里的选项字母可能与本轮不同，查看解析时可对照原题字母。</p>}
+          {drawing ? <label className="field">
+            <span>抽取题数 <small>最多 {available.length} 题</small></span>
+            <input type="number" inputMode="numeric" required min={1} max={available.length} step={1}
+              value={count || ''} onChange={event => setCount(Number(event.target.value))} />
+          </label> : <p className="muted">本轮共 {available.length} 题，随机出题，不重复。</p>}
+          <fieldset className="radio-options option-order">
+            <legend>选项顺序</legend>
+            {[false, true].map(shuffle => <label key={String(shuffle)}>
+              <input type="radio" name="option-order" checked={shuffleOptions === shuffle} onChange={() => setShuffleOptions(shuffle)} />
+              {shuffle ? <Shuffle size={18} /> : <ListOrdered size={18} />}
+              {shuffle ? '打乱' : '不打乱'}
+              <Check size={16} />
+            </label>)}
+          </fieldset>
+          {shuffleOptions && <p className="muted">含「以上都是」等关联选项的题目保留原序。解析沿用原题字母，可查看对应关系。</p>}
           <div className="actions"><button type="submit" className="button primary">{drawing ? '开始抽题' : '开始练习'}<ArrowRight size={16} /></button></div>
         </form>
       </Dialog>}

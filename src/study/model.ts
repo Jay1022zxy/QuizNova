@@ -24,6 +24,7 @@ export interface Question extends DraftQuestion {
 export interface Bank {
   id: string
   name: string
+  pinned?: boolean
   source: 'sample' | 'pdf' | 'docx' | 'tijing'
   questions: Question[]
 }
@@ -99,6 +100,18 @@ export interface StudyData {
   notes: Record<string, string>
   aiExplanations: Record<string, AiExplanation>
   apiUsage: ApiUsage[]
+}
+
+export const homeBankLimit = 3
+
+export function homeBanks({ banks, attempts }: Pick<StudyData, 'banks' | 'attempts'>) {
+  const latest = new Map<string, number>()
+  for (const { bankId, at } of attempts) {
+    latest.set(bankId, Math.max(latest.get(bankId) ?? 0, at))
+  }
+  return [...banks].sort((a, b) =>
+    Number(!!b.pinned) - Number(!!a.pinned) || (latest.get(b.id) ?? 0) - (latest.get(a.id) ?? 0)
+  ).slice(0, homeBankLimit)
 }
 
 export const kinds: Record<QuestionKind, string> = {
@@ -235,13 +248,17 @@ export function grade(question: Question, response: string[]): Outcome {
     ? 'correct' : 'wrong'
 }
 
-export function saveBankExplanations(banks: Bank[], generated: Record<string, AiExplanation>): Bank[] {
+export function saveBankExplanations(banks: Bank[], generated: Record<string, AiExplanation>, previous?: Record<string, AiExplanation>): Bank[] {
   if (!Object.keys(generated).length) return banks
   const updated = banks.map(bank => {
     const questions = bank.questions.map(question => {
       const text = generated[question.id]?.text.trim()
       if (!text) return question
       const original = question.explanation.trimEnd()
+      const oldText = previous?.[question.id]?.text.trim()
+      if (oldText && (original === oldText || original.endsWith(`\n\nAI 解析\n${oldText}`))) {
+        return { ...question, explanation: original.slice(0, -oldText.length) + text }
+      }
       const block = `AI 解析\n${text}`
       if (original === text || original.endsWith(`\n\n${block}`)) return question
       return { ...question, explanation: original ? `${original}\n\n${block}` : text }

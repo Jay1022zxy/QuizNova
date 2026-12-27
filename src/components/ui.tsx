@@ -38,7 +38,7 @@ export function BankRow({ bank, selected, onOpen, onHold }: {
     <button className={'bank-row' + (onHold ? ' long-press-row' : '') + (selected ? ' batch-selected' : '')}
       aria-pressed={selected} onClick={onOpen} {...hold(bank.id, Boolean(onHold))}>
       <BankIcon source={bank.source} />
-      <span className="row-copy"><strong>{bank.name}</strong><small>{type} · {bank.questions.length} 道题</small></span>
+      <span className="row-copy"><strong>{bank.name}</strong><small>{bank.pinned && <b>已置顶 · </b>}{type} · {bank.questions.length} 道题</small></span>
       {selected === undefined ? <ChevronRight size={17} className="row-arrow" />
         : selected ? <SquareCheck size={19} className="bank-selection-icon" /> : <Square size={19} className="bank-selection-icon" />}
     </button>

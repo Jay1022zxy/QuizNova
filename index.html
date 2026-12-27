@@ -10,7 +10,7 @@
       try {
         const preferences = JSON.parse(localStorage.getItem('tijing.preferences') || '{}')
         if (preferences.theme === 'light' || preferences.theme === 'dark') root.dataset.theme = preferences.theme
-        if (preferences.accent === 'purple') root.dataset.accent = 'purple'
+        if (preferences.accent) root.dataset.accent = preferences.accent
         if (preferences.font) root.dataset.font = preferences.font
         if (preferences.fontSize) root.dataset.fontSize = preferences.fontSize
       } catch {}
