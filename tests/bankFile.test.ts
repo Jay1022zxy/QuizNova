@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deserializeBank, readTijingFile, restoreBackup, restoreBankRecords, serializeBackup, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
-import { createExam, createSession, deleteBankQuestions, finishExam, getWrongIds, grade, moveSession, practiceChoices, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions } from '../src/study/model.ts'
+import { createExam, createSession, deleteBankQuestions, finishExam, getWrongIds, grade, homeBanks, moveSession, practiceChoices, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions } from '../src/study/model.ts'
 import type { Bank, StudyData } from '../src/study/model'
 
 const bank: Bank = {
@@ -26,6 +26,19 @@ const study: StudyRecords = {
   favorites: ['q2', 'other'],
   notes: { q1: '个人笔记', q2: '补写解析', other: '其他题库的笔记' },
 }
+
+test('首页优先置顶，按最近作答补齐三个题库，未练习时保留列表顺序', () => {
+  const banks: Bank[] = ['a', 'b', 'c', 'd', 'e'].map(id => ({ ...bank, id }))
+  const attempts = ['d', 'c', 'd'].map((bankId, i) => ({ ...study.attempts[0], bankId, at: i + 1 })).reverse()
+  const visible = () => homeBanks({ banks, attempts }).map(item => item.id)
+  assert.deepEqual(visible(), ['d', 'c', 'a'])
+  banks[4].pinned = true
+  assert.deepEqual(visible(), ['e', 'd', 'c'])
+  banks[0].pinned = banks[1].pinned = true
+  assert.deepEqual(visible(), ['a', 'b', 'e'])
+  banks[1].pinned = false
+  assert.deepEqual(visible(), ['a', 'e', 'd'])
+})
 
 test('空白题库保留题库原有答案和解析，不携带记录', () => {
   const file = serializeBank(bank)
@@ -211,6 +224,16 @@ test('生成的讲解追加到题目解析，重复读取时不再追加，空�
   assert.equal(exported.questions[0].explanation, '已有解析\n\nAI 解析\nAI 补充解题思路')
   assert.equal(exported.questions[1].explanation, '无原解析时直接保存')
   assert.equal(exported.records, undefined)
+})
+
+test('编辑 AI 解析后导出保留原解析，重新加载不重复追加', () => {
+  const old = { q1: { text: '旧内容', cost: 0.00012 }, q2: { text: '旧内容', cost: null } }
+  const edited = { q1: { ...old.q1, text: '第一行\n第二行' }, q2: { ...old.q2, text: '新内容' } }
+  const updated = saveBankExplanations(saveBankExplanations([bank], old), edited, old)
+  assert.equal(saveBankExplanations(updated, edited), updated)
+  const exported = deserializeBank(serializeBank(updated[0]))
+  assert.equal(exported.questions[0].explanation, '已有解析\n\nAI 解析\n第一行\n第二行')
+  assert.equal(exported.questions[1].explanation, '新内容')
 })
 
 test('带记录的题库保留独立背题断点和隐藏答案偏好', () => {

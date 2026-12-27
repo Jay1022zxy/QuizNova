@@ -2,6 +2,8 @@ import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Download, Flag, Hous
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ImportScreen } from './components/ImportScreen'
 import { SettingsScreen } from './components/SettingsScreen'
+import { UpdateNotice } from './components/UpdateNotice'
+import { version } from '../package.json'
 import { PracticeScreen } from './components/PracticeScreen'
 import { ExamScreen } from './components/ExamScreen'
 import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from './components/Screens'
@@ -15,6 +17,7 @@ import {
 import { useStudy } from './study/store'
 import { sampleBank } from './study/sample'
 import { usePreferences } from './preferences'
+import { useReleaseCheck } from './releases'
 
 const navigation = [
   { path: 'home', title: '学习首页', mobile: '首页', icon: House },
@@ -56,6 +59,12 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
   }
 
   const [page, id] = path.split('/')
+  const { available, check } = useReleaseCheck()
+  const [dismissedRelease, setDismissedRelease] = useState('')
+  function closeRelease(releaseVersion: string, ignore: boolean) {
+    setDismissedRelease(releaseVersion)
+    if (ignore) changePreferences({ ignoredRelease: releaseVersion })
+  }
   const index = useMemo(() => new Map(data.banks.flatMap(bank => bank.questions.map(question => [question.id, { bank, question }] as const))), [data.banks])
   const wrong = useMemo(() => getWrongIds(data.attempts), [data.attempts])
   const answeredIds = useMemo(() => new Set(data.attempts.map(attempt => attempt.questionId)), [data.attempts])
@@ -131,9 +140,13 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     update(current => selectStudyBanks(current, new Set(current.banks.filter(item => !ids.has(item.id)).map(item => item.id))))
   }
 
-  if (page === 'library') content = <Library study={data} go={go} onDelete={deleteBanks} />
+  if (page === 'library') content = <Library study={data} go={go} onDelete={deleteBanks}
+    onTogglePin={id => update(current => ({
+      ...current, banks: current.banks.map(item => item.id === id ? { ...item, pinned: !item.pinned } : item),
+    }))} />
   else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} wrongCount={wrong.size} />
-  else if (page === 'settings') content = <SettingsScreen preferences={preferences} onChange={changePreferences} />
+  else if (page === 'settings') content = <SettingsScreen section={id} preferences={preferences}
+    onChange={changePreferences} onBack={() => go('settings', true)} onCheck={check} onCloseRelease={closeRelease} />
   else if (page === 'import') content = <ImportScreen apiKey={preferences.apiKey} onKeyChange={apiKey => changePreferences({ apiKey })} onBack={() => go('library')}
     onApiCost={cost => recordApiCost('import', cost)}
     onRestore={backup => {
@@ -249,12 +262,17 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       }))}
       autoNext={preferences.autoNext} delayMs={preferences.delayMs}
       hasApiKey={Boolean(preferences.apiKey.trim())} aiExplanation={data.aiExplanations[question.id]}
-      onSettings={() => go('settings')}
+      onEditAi={text => update(current => {
+        const edited = { [question.id]: { ...current.aiExplanations[question.id], text } }
+        return { ...current, banks: saveBankExplanations(current.banks, edited, current.aiExplanations),
+          aiExplanations: { ...current.aiExplanations, ...edited } }
+      })}
+      onSettings={() => go('settings/key')}
       onExplain={() => {
         const pending = requests.current.get(question)
         if (pending) return pending
-        const response = attempts.find(attempt => attempt.questionId === question.id)?.response
-        const request = explainWithDeepSeek(question, preferences.apiKey, response, cost => recordApiCost('explanation', cost)).then(explanation => {
+        const request = explainWithDeepSeek(question, preferences.apiKey, preferences.explanationPrompt,
+          cost => recordApiCost('explanation', cost)).then(explanation => {
           update(current => {
             if (!current.banks.some(bank => bank.id === selected.bank.id && bank.questions.includes(question))) {
               throw new Error('题目已更新，请重新生成 AI 解析。')
@@ -367,6 +385,10 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
         </div>
       </header>
       <main className="main-content">
+        {page === 'home' && (preferences.acknowledgedVersion !== version
+          ? <UpdateNotice version={version} onClose={() => changePreferences({ acknowledgedVersion: version })} />
+          : available && available.version !== preferences.ignoredRelease && available.version !== dismissedRelease &&
+            <UpdateNotice key={available.version} version={version} release={available} onClose={ignore => closeRelease(available.version, ignore)} />)}
         {saveFailed && <div className="notice error" role="alert">本次更改尚未写入设备。<button className="text-button" onClick={retrySave}>重试保存</button></div>}
         {content}
       </main>

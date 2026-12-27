@@ -5,7 +5,7 @@ import {
 import { useEffect, useEffectEvent, useRef, useState, type Ref } from 'react'
 import { grade, kinds, modes, practiceChoices, practiceView, summarize, type AiExplanation, type Attempt, type PracticeView, type Question, type Session } from '../study/model'
 import { QuestionEditDialog } from './QuestionEditor'
-import { QuestionAttemptStats, QuestionOverview } from './ui'
+import { Dialog, QuestionAttemptStats, QuestionOverview } from './ui'
 import { useQuestionSwipe } from './useQuestionSwipe'
 import { useQuestionTranslation } from './useQuestionTranslation'
 import { usesAndroidTranslation } from '../study/translation'
@@ -17,7 +17,8 @@ function AiCost({ cost }: { cost: number | null }) {
     : <><span>本题约 ¥{cost.toFixed(5)}</span>，以 DeepSeek 账单为准。</>}</p>
 }
 
-function Explanation({ question, note, generated, originalLabels, sectionRef, onNote, onEditStart }: {
+function Explanation({ question, note, generated, originalLabels, sectionRef, onNote, onEditStart, onEditAi }: {
+  onEditAi: () => void
   question: Question; note: string; onNote: (value: string) => void; onEditStart: () => void
   generated?: AiExplanation; originalLabels: string; sectionRef: Ref<HTMLElement>
 }) {
@@ -33,7 +34,10 @@ function Explanation({ question, note, generated, originalLabels, sectionRef, on
       </div>
       {originalLabels && (question.explanation || note) && <p className="muted">{originalLabels}</p>}
       {question.explanation && <p className="question-text">{question.explanation}</p>}
-      {generated && <AiCost cost={generated.cost} />}
+      {generated && <>
+        <AiCost cost={generated.cost} />
+        <button className="text-button" onClick={onEditAi}><PencilLine size={15} />编辑 AI 解析</button>
+      </>}
       {!question.explanation && !note && !editing && <p className="muted">这道题暂时没有解析。</p>}
       {note && !editing && <div className={question.explanation ? 'private-note' : ''}>
         {question.explanation && <small>我的笔记</small>}
@@ -83,6 +87,7 @@ interface PracticeProps {
   onViewChange: (view: PracticeView) => void
   onSettings: () => void
   onExplain: () => Promise<AiExplanation>
+  onEditAi: (text: string) => void
   onJump: (position: number) => void
   onNext: () => void
   onRedo: () => void
@@ -90,7 +95,7 @@ interface PracticeProps {
 }
 
 export function PracticeScreen({
-  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation,
+  session, title, question, attempts, favorite, unsure, note, autoNext, delayMs, hasApiKey, aiExplanation, onEditAi,
   direction, questionHistory, onClose, onStats,
   onFavorite, onUnsure, onEdit, onDraft, onAnswer, onSelfMark, onNote, onToggleAnswer, onViewChange, onSettings, onExplain, onJump, onNext, onRedo, onRestart,
 }: PracticeProps) {
@@ -98,6 +103,12 @@ export function PracticeScreen({
   const [overview, setOverview] = useState(false)
   const [advancing, setAdvancing] = useState(false)
   const [showAi, setShowAi] = useState(false)
+  const [aiDraft, setAiDraft] = useState<string | null>(null)
+  function editAi() {
+    if (!aiExplanation) return
+    setAdvancing(false)
+    setAiDraft(aiExplanation.text)
+  }
   const [pending, setPending] = useState(false)
   const [aiError, setAiError] = useState('')
   const translation = useQuestionTranslation(question)
@@ -287,14 +298,14 @@ export function PracticeScreen({
         {showSolution && <div className="solution-details">
           {reveal && <p className="result-band"><strong>{answerText ? `${isText ? '参考答案' : '正确答案'}：${answerText}` : '这道题暂未设置参考答案。'}</strong></p>}
           <Explanation question={question} note={note} generated={aiExplanation} originalLabels={originalLabels} sectionRef={explanationPanel}
-            onNote={onNote} onEditStart={() => setAdvancing(false)} />
+            onNote={onNote} onEditStart={() => setAdvancing(false)} onEditAi={editAi} />
         </div>}
         {showAi && !(showSolution && aiExplanation) && <section className="explanation ai-explanation" ref={aiPanel} aria-live="polite">
           <div className="panel-heading"><h3><Lightbulb size={19} />AI 解析</h3></div>
           {aiExplanation ? <>{originalLabels && <p className="muted">{originalLabels}</p>}
             <p className="question-text">{aiExplanation.text}</p><AiCost cost={aiExplanation.cost} /></>
             : pending ? <p className="muted" role="status">正在生成解析…</p>
-              : !hasApiKey ? <p>请先填写 DeepSeek API Key。<button className="text-button" onClick={onSettings}>打开设置</button></p>
+              : !hasApiKey ? <p>请先填写 DeepSeek API Key。<button className="text-button" onClick={onSettings}>去填写</button></p>
                 : aiError && <p>{aiError}<button className="text-button" onClick={() => void openAi()}>重试</button></p>}
         </section>}
       </div>
@@ -321,6 +332,21 @@ export function PracticeScreen({
         memorizing={memorizing} onRestart={memorizing ? undefined : onRestart}
         onClose={() => setOverview(false)} onJump={position => { if (position !== session.position) onJump(position) }} />}
       {editing && <QuestionEditDialog question={question} onSave={onEdit} onClose={() => setEditing(false)} />}
+      {aiDraft !== null && <Dialog title="编辑 AI 解析" onClose={() => setAiDraft(null)}>
+        <form onSubmit={event => {
+          event.preventDefault()
+          const text = aiDraft.trim()
+          if (!text) return
+          if (text !== aiExplanation?.text) onEditAi(text)
+          setAiDraft(null)
+        }}>
+          <textarea aria-label="AI 解析内容" rows={9} value={aiDraft} onChange={event => setAiDraft(event.target.value)} />
+          <div className="actions">
+            <button type="button" className="button secondary" onClick={() => setAiDraft(null)}>取消</button>
+            <button type="submit" className="button primary" disabled={!aiDraft.trim()}>保存解析</button>
+          </div>
+        </form>
+      </Dialog>}
     </div>
   )
 }

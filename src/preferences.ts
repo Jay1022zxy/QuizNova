@@ -4,12 +4,24 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 const storageKey = 'tijing.preferences'
 const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
 
+export const accents = [
+  { value: 'pine', label: '松绿' },
+  { value: 'purple', label: '亮紫' },
+  { value: 'ocean', label: '海蓝' },
+  { value: 'coral', label: '珊瑚' },
+  { value: 'amber', label: '琥珀' },
+  { value: 'rose', label: '玫瑰' },
+] as const
+
 export interface Preferences {
   theme: 'system' | 'light' | 'dark'
-  accent: 'pine' | 'purple'
+  accent: typeof accents[number]['value']
   font: 'system' | 'serif'
   fontSize: 'small' | 'normal' | 'large'
   apiKey: string
+  explanationPrompt: string
+  acknowledgedVersion: string
+  ignoredRelease?: string
   autoNext: boolean
   delayMs: number
   slideQuestions: boolean
@@ -17,7 +29,7 @@ export interface Preferences {
 
 const defaults: Preferences = {
   theme: 'system', accent: 'pine', font: 'system', fontSize: 'normal',
-  apiKey: '', autoNext: true, delayMs: 0, slideQuestions: true,
+  apiKey: '', explanationPrompt: '', acknowledgedVersion: '', autoNext: true, delayMs: 0, slideQuestions: true,
 }
 
 function loadPreferences(): Preferences {
@@ -43,7 +55,7 @@ export function usePreferences() {
   useLayoutEffect(() => {
     const root = document.documentElement
     Object.assign(root.dataset, { theme, accent, font, fontSize })
-    const background = getComputedStyle(root).getPropertyValue('--background').trim()
+    const background = getComputedStyle(root).backgroundColor
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background)
   }, [theme, accent, font, fontSize])
 
