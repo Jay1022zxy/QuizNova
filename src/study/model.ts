@@ -373,6 +373,56 @@ export function summarize(attempts: Attempt[]) {
   return { total: attempts.length, correct, wrong, accuracy: correct + wrong ? correct * 100 / (correct + wrong) : null }
 }
 
+export type HistoryPeriod = 'all' | 'week' | 'month' | 'year'
+
+export function firstAnswerDate(attempts: Attempt[], today = new Date()) {
+  return new Date(attempts.reduce((first, attempt) => Math.min(first, attempt.at), today.getTime()))
+}
+
+export function answerHistory(attempts: Attempt[], period: HistoryPeriod, focus: Date, today = new Date()) {
+  const first = firstAnswerDate(attempts, today)
+  const year = focus.getFullYear()
+  const month = focus.getMonth()
+  const monday = focus.getDate() - (focus.getDay() + 6) % 7
+  const start = period === 'week' ? new Date(year, month, monday)
+    : period === 'month' ? new Date(year, month, 1)
+    : period === 'year' ? new Date(year, 0, 1)
+    : new Date(first.getFullYear(), first.getMonth(), first.getDate())
+  const end = period === 'week' ? new Date(year, month, monday + 7)
+    : period === 'month' ? new Date(year, month + 1, 1)
+    : period === 'year' ? new Date(year + 1, 0, 1)
+    : new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+  const unit = period === 'year' || period === 'all' ? 'month' : 'day'
+  const bucketDate = (date: Date, offset = 0) => {
+    const y = date.getFullYear()
+    const m = date.getMonth()
+    if (unit === 'month') return new Date(y, m + offset, 1)
+    return new Date(y, m, date.getDate() + offset)
+  }
+  const buckets = new Map<number, Attempt[]>()
+  for (let date = bucketDate(start); date < end; date = bucketDate(date, 1)) {
+    buckets.set(date.getTime(), [])
+  }
+  const entries = attempts.filter(item => item.at >= start.getTime() && item.at < end.getTime() && item.at <= today.getTime())
+    .sort((a, b) => b.at - a.at)
+  const days = new Set<number>()
+  for (const item of entries) {
+    const date = new Date(item.at)
+    buckets.get(bucketDate(date).getTime())!.push(item)
+    days.add(date.setHours(0, 0, 0, 0))
+  }
+  const groups: Array<ReturnType<typeof summarize> & { date: Date; through?: Date; records: Attempt[] }> = []
+  for (const [time, records] of buckets) {
+    const previous = groups.at(-1)
+    if (period === 'all' && !records.length && previous?.total === 0) {
+      previous.through = new Date(time)
+    } else {
+      groups.push({ date: new Date(time), records, ...summarize(records) })
+    }
+  }
+  return { start, end, first, unit, groups, entries, days: days.size, ...summarize(entries) }
+}
+
 export function recentDays(attempts: Attempt[], today = new Date()) {
   const sameDay = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
   const days = Array.from({ length: 7 }, (_, index) => {

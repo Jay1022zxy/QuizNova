@@ -1,10 +1,10 @@
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Download, ListOrdered, PencilLine,
-  Pin, Play, Search, Shuffle, Target, Timer, Trash2, Upload,
+  History, Pin, Play, Search, Shuffle, Target, Timer, Trash2, Upload,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
-  findLast, homeBankLimit, homeBanks, kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
+  findLast, firstAnswerDate, getWrongIds, homeBankLimit, homeBanks, kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
   type ExamQuota, type PracticeMode, type PracticeScope,
   type Question, type QuestionKind, type Session, type StudyData,
 } from '../study/model'
@@ -12,6 +12,7 @@ import { AccuracyCard, BankIcon, BankRow, CollectionTile, Dialog, EmptyState, We
 import { QuestionEditDialog } from './QuestionEditor'
 import { BankExport } from './BankExport'
 import { ExamSetup } from './ExamScreen'
+import { HistoryScreen, type QuestionIndex } from './HistoryScreen'
 import { useLongPress } from './useLongPress'
 
 export function Dashboard({ data, active, wrongCount, go, onStart }: {
@@ -447,32 +448,68 @@ export function CollectionScreen({ type, entries, banks, resumable, onStart }: {
   )
 }
 
-export function StatsScreen({ attempts, banks, wrongCount }: { attempts: Attempt[]; banks: Bank[]; wrongCount: number }) {
+export function StatsScreen({ attempts: all, banks, index, history, onHistory, onBack }: {
+  attempts: Attempt[]; banks: Bank[]; index: QuestionIndex; history: boolean; onHistory: () => void; onBack: () => void
+}) {
+  const [bankId, setBankId] = useState('')
+  const [choosing, setChoosing] = useState(false)
+  const byBank = useMemo(() => {
+    const groups = new Map(banks.map(bank => [bank.id, [] as Attempt[]]))
+    for (const attempt of all) groups.get(attempt.bankId)?.push(attempt)
+    return groups
+  }, [banks, all])
+  const bank = banks.find(item => item.id === bankId)
+  const attempts = byBank.get(bankId) ?? all
+  const scope = <>
+    <button className="stats-scope" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+      <BookOpen size={17} /><span>{bank?.name ?? '全部题库'}</span><ChevronDown size={16} />
+    </button>
+    {choosing && <Dialog title="选择统计范围" onClose={() => setChoosing(false)}>
+      <div className="stats-scope-options">
+        {[{ id: '', name: '全部题库' }, ...banks].map(item =>
+          <button key={item.id} aria-pressed={bankId === item.id} onClick={() => { setBankId(item.id); setChoosing(false) }}>
+            <strong>{item.name}</strong>
+            <small>{(byBank.get(item.id) ?? all).length} 次作答</small>
+            {bankId === item.id && <Check size={17} />}
+          </button>)}
+      </div>
+    </Dialog>}
+  </>
+  if (history) return <HistoryScreen attempts={attempts} index={index} scope={scope} bankId={bankId}
+    earliest={firstAnswerDate(all)} onBack={onBack} />
   const summary = summarize(attempts)
   return (
     <>
-      <div className="page-heading"><div><h1>学习统计</h1><p>正确率按已判分的作答计算。</p></div></div>
+      <div className="page-heading stats-heading"><h1>学习统计</h1>{scope}</div>
+      <p className="muted stats-hint">正确率按已判分的作答计算。</p>
+      <button className="history-entry" onClick={onHistory}>
+        <History size={27} />
+        <span><strong>{bank ? '本题库答题记录' : '全部答题记录'}</strong><small>{attempts.length
+          ? firstAnswerDate(attempts).toLocaleDateString('zh-CN') + ' 至今 · 共 ' + attempts.length + ' 次作答'
+          : '查看每周、每月和每年的作答情况'}</small></span>
+        <ChevronRight size={21} />
+      </button>
       <div className="stats-grid">
         <AccuracyCard attempts={attempts} />
         <section className="panel accuracy-card">
           <div className="panel-heading"><h2>复习记录</h2></div>
           <div className="accuracy-numbers">
             <div><span>累计答对</span><strong>{summary.correct}<small>题</small></strong></div>
-            <div><span>待复习错题</span><strong>{wrongCount}<small>题</small></strong></div>
+            <div><span>待复习错题</span><strong>{getWrongIds(attempts).size}<small>题</small></strong></div>
           </div>
         </section>
-        <WeekChart attempts={attempts} />
-        <section className="panel stats-banks">
+        <WeekChart key={bankId} attempts={attempts} />
+        {!bank && <section className="panel stats-banks">
           <div className="panel-heading"><h2>分题库统计</h2></div>
           {banks.length ? banks.map(bank => {
-            const result = summarize(attempts.filter(attempt => attempt.bankId === bank.id))
+            const result = summarize(byBank.get(bank.id)!)
             return <div className="bank-row" key={bank.id}>
               <BankIcon source={bank.source} />
               <span className="row-copy"><strong>{bank.name}</strong><small>累计作答 {result.total} 题</small></span>
               <b>正确率 {result.accuracy === null ? '—' : result.accuracy.toFixed(1) + '%'}</b>
             </div>
           }) : <p className="muted">导入题库并练习后显示数据。</p>}
-        </section>
+        </section>}
       </div>
     </>
   )

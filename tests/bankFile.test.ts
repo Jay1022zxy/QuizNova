@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deserializeBank, readTijingFile, restoreBackup, restoreBankRecords, serializeBackup, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
-import { createExam, createSession, deleteBankQuestions, finishExam, getWrongIds, grade, homeBanks, moveSession, practiceChoices, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions } from '../src/study/model.ts'
+import { answerHistory, createExam, createSession, deleteBankQuestions, finishExam, getWrongIds, grade, homeBanks, moveSession, practiceChoices, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions } from '../src/study/model.ts'
 import type { Bank, StudyData } from '../src/study/model'
 
 const bank: Bank = {
@@ -26,6 +26,48 @@ const study: StudyRecords = {
   favorites: ['q2', 'other'],
   notes: { q1: '个人笔记', q2: '补写解析', other: '其他题库的笔记' },
 }
+
+test('所有记录从首次作答到当前，按时间倒序，连续空月合并，单个空月保留', () => {
+  const today = new Date(2026, 11, 27, 18)
+  const attempts = [9, 4, 11, 9].map((month, i) => ({
+    ...study.attempts[0], at: new Date(2026, month - 1, 10 + i).getTime(),
+  }))
+  const history = answerHistory(attempts, 'all', today, today)
+  assert.equal(history.start.getTime(), new Date(2026, 3, 11).getTime())
+  assert.deepEqual(history.groups.map(g => [g.date.getMonth() + 1, g.through && g.through.getMonth() + 1, g.total]), [
+    [4, undefined, 1], [5, 8, 0], [9, undefined, 2], [10, undefined, 0], [11, undefined, 1], [12, undefined, 0],
+  ])
+  assert.deepEqual(history.entries, [attempts[2], attempts[3], attempts[0], attempts[1]])
+  assert.equal(answerHistory(attempts, 'year', today, today).groups.length, 12)
+})
+
+test('跨年空月合并到当月，周统计从周一到周日，重复作答和未判分分别计数', () => {
+  const today = new Date(2026, 3, 11)
+  const attempts = [new Date(2025, 11, 28, 23, 59), new Date(2025, 11, 29), new Date(2026, 0, 4, 23, 59),
+    new Date(2026, 0, 4), new Date(2026, 0, 5)].map(date => ({ ...study.attempts[1], at: +date }))
+  attempts[2].outcome = 'wrong'
+  attempts[3].outcome = 'ungraded'
+  const week = answerHistory(attempts, 'week', new Date(2026, 0, 1), today)
+  assert.equal(week.total, 3)
+  assert.equal(week.days, 2)
+  assert.equal(week.accuracy, 50)
+  assert.deepEqual(week.groups.map(g => g.total), [1, 0, 0, 0, 0, 0, 2])
+  const all = answerHistory([{ ...attempts[0], at: +new Date(2025, 9, 1) }], 'all', today, today)
+  assert.equal(all.groups.length, 2)
+  assert.equal(all.groups[1].date.getTime(), +new Date(2025, 10, 1))
+  assert.equal(all.groups.at(-1)?.through?.getTime(), +new Date(2026, 3, 1))
+})
+
+test('闰年二月包含 29 日，未判分和空记录不显示正确率', () => {
+  const today = new Date(2024, 2, 1)
+  const leap = new Date(2024, 1, 29)
+  const month = answerHistory([{ ...study.attempts[0], at: +leap, outcome: 'ungraded' },
+    { ...study.attempts[0], at: +today }], 'month', leap, today)
+  assert.equal(month.groups.length, 29)
+  assert.equal(month.groups[28].total, 1)
+  assert.equal(month.accuracy, null)
+  assert.equal(answerHistory([], 'all', today, today).total, 0)
+})
 
 test('首页优先置顶，按最近作答补齐三个题库，未练习时保留列表顺序', () => {
   const banks: Bank[] = ['a', 'b', 'c', 'd', 'e'].map(id => ({ ...bank, id }))

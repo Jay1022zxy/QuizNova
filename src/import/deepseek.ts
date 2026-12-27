@@ -95,7 +95,10 @@ function estimateCost(usage: Completion['usage'], created?: number) {
   return (hit * 0.02 + miss + usage.completion_tokens * 4) * (peak ? 2 : 1) / 1000000
 }
 
+const explanationAnswerInstruction = '如果 answer 非空，以 answer 中的题库答案为准生成解析。answer 为空时，根据题干和选项自行作答。'
+
 export const defaultExplanationPrompt = [
+  explanationAnswerInstruction,
   '用中文解析，直接给出要点，不复述题干，不写开场白或总结。用纯文本。',
   '选择题按选项原顺序逐项解析，每项独占一行，格式为“---A 解析内容”。',
   '讲清每个选项实际对应的概念、作用或成立条件，突出与题干所问的区别。需要计算时给出关键推导。应选项在该行点明，不另列答案。',
@@ -103,8 +106,10 @@ export const defaultExplanationPrompt = [
 ].join('\n')
 
 export async function explainWithDeepSeek(question: Question, key: string, customPrompt: string, onCost?: (cost: number | null) => void): Promise<AiExplanation> {
-  const { prompt, choices } = question
-  const input = JSON.stringify({ prompt, choices })
-  const result = await complete(input, key, customPrompt.trim() || defaultExplanationPrompt, false, onCost)
+  const { prompt, choices, answer } = question
+  const input = JSON.stringify({ prompt, choices, answer })
+  const custom = customPrompt.trim()
+  const instructions = custom ? `${explanationAnswerInstruction}\n${custom}` : defaultExplanationPrompt
+  const result = await complete(input, key, instructions, false, onCost)
   return { text: result.content, cost: result.cost }
 }

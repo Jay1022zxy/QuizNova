@@ -144,7 +144,8 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
     onTogglePin={id => update(current => ({
       ...current, banks: current.banks.map(item => item.id === id ? { ...item, pinned: !item.pinned } : item),
     }))} />
-  else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} wrongCount={wrong.size} />
+  else if (page === 'stats') content = <StatsScreen banks={data.banks} attempts={data.attempts} index={index}
+    history={id === 'history'} onHistory={() => go('stats/history')} onBack={() => go('stats', true)} />
   else if (page === 'settings') content = <SettingsScreen section={id} preferences={preferences}
     onChange={changePreferences} onBack={() => go('settings', true)} onCheck={check} onCloseRelease={closeRelease} />
   else if (page === 'import') content = <ImportScreen apiKey={preferences.apiKey} onKeyChange={apiKey => changePreferences({ apiKey })} onBack={() => go('library')}

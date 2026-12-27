@@ -1,13 +1,11 @@
-import { ArrowUpRight, CircleArrowUp, Lightbulb, Megaphone, Pin, Shuffle, Sparkles, X } from 'lucide-react'
+import { ArrowUpRight, ChartColumn, CircleArrowUp, History, Lightbulb, Megaphone, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { Release } from '../releases'
 
 const updates = [
-  { icon: Pin, title: '常用题库置顶', text: '首页最多展示 3 个题库。在「我的题库」点图钉即可置顶，其余位置按最近作答时间补齐。' },
-  { icon: Shuffle, title: '练习进度与选项顺序', text: '题库详情新增进度条。随机练习和抽题练习可直接点选「不打乱」或「打乱」。' },
-  { icon: Lightbulb, title: 'AI 解析逐项讲解', text: '生成解析时只发送题干和选项。答题后可编辑解析，也可在「设置」中自定义提示词。' },
-  { icon: Sparkles, title: '六种主题配色', text: '「设置」按功能分组。进入「外观」试试海蓝、珊瑚、琥珀和玫瑰，深浅模式都能用。' },
-  { icon: CircleArrowUp, title: '新版本提醒', text: '启动时自动检查更新，从后台返回不重复检查。「不再提醒」仅忽略该版本。可在「关于题境」查看公告或手动检查。' },
+  { icon: ChartColumn, title: '学习统计按题库查看', text: '在「学习统计」和「答题记录」右上角可切换全部题库或单个题库，查看对应的正确率、趋势和作答明细。' },
+  { icon: History, title: '历史记录与作答明细', text: '可按所有、周、月、年查看。所有记录中的连续空月会合并显示。点日期或月份筛选明细，展开可查看自己的答案和当前参考答案。' },
+  { icon: Lightbulb, title: 'AI 解析参考题库答案', text: 'DeepSeek 会收到题干、选项和题库参考答案。提示词要求以题库答案为准，无参考答案时由 DeepSeek 自行作答。' },
 ]
 
 function ReleaseNotes({ notes }: { notes: string }) {
