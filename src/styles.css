@@ -394,6 +394,7 @@ button.bank-row:hover { background: var(--surface-hover); }
 .mode-card:hover { border-color: var(--accent-line); background: var(--surface-hover); }
 .mode-card:nth-child(2) .icon-tile { color: light-dark(#4556b6, #bbc5ff); background: light-dark(#ebedff, #303454); }
 .mode-card:nth-child(3) .icon-tile { color: var(--amber); background: var(--amber-soft); }
+.mode-card:nth-child(4) .icon-tile { color: var(--danger); background: var(--danger-soft); }
 .mode-card strong { font-size: 16px; }
 .mode-card small { color: var(--muted); line-height: 1.45; font-size: 12px; }
 .mode-arrow { color: var(--accent); position: absolute; right: 15px; top: 21px; }
@@ -564,6 +565,7 @@ button.bank-row:hover { background: var(--surface-hover); }
 .practice-setup small { float: right; font-size: 13px; color: var(--muted); font-weight: 400; }
 .practice-setup .button { width: 100%; min-height: 48px; }
 .practice-setup .option-order { margin-top: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.practice-setup .accuracy-limits { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .option-order legend { color: var(--ink); }
 .option-order label { display: flex; position: relative; align-items: center; justify-content: center; gap: 7px; min-height: 52px; border: 1px solid var(--control-line); border-radius: 12px; cursor: pointer; font-size: 15px; font-weight: 650; }
 .option-order input { position: absolute; inset: 0; margin: 0; height: 100%; opacity: 0; cursor: pointer; }

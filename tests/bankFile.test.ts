@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deserializeBank, readTijingFile, restoreBackup, restoreBankRecords, serializeBackup, serializeBank, type StudyRecords } from '../src/study/bankFile.ts'
-import { answerHistory, createExam, createSession, deleteBankQuestions, finishExam, getWrongIds, grade, homeBanks, moveSession, practiceChoices, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions } from '../src/study/model.ts'
+import { accuracyLimits, answerHistory, getWeakIds, sameScope, createExam, createSession, deleteBankQuestions, finishExam, getWrongIds, grade, homeBanks, moveSession, practiceChoices, practiceView, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions } from '../src/study/model.ts'
 import type { Bank, StudyData } from '../src/study/model'
 
 const bank: Bank = {
@@ -26,6 +26,33 @@ const study: StudyRecords = {
   favorites: ['q2', 'other'],
   notes: { q1: '个人笔记', q2: '补写解析', other: '其他题库的笔记' },
 }
+
+test('薄弱题按本题库历史正确率筛选，包含边界但排除全对、未做和未判分', () => {
+  const attempts: StudyRecords['attempts'] = []
+  for (const rate of [0, ...accuracyLimits, 81]) {
+    for (let i = 0; i < 100; i++) {
+      attempts.push({ ...study.attempts[0], questionId: String(rate), outcome: i < rate ? 'correct' : 'wrong' })
+    }
+  }
+  attempts.push({ ...study.attempts[0], outcome: 'ungraded' },
+    { ...study.attempts[0], bankId: 'other' },
+    { ...study.attempts[0], questionId: '81', outcome: 'ungraded' },
+    { ...study.attempts[0], questionId: '81', outcome: 'ungraded' })
+  for (const limit of accuracyLimits) {
+    const ids = getWeakIds(attempts, bank.id, limit)
+    assert.deepEqual(ids, new Set([0, 20, 40, 60, 80, 81, 85, 90, 95].filter(rate => rate <= limit).map(String)))
+  }
+  assert.deepEqual(getWeakIds([], bank.id, 100), new Set())
+})
+
+test('薄弱题练习按正确率上限区分进度，导出后保留筛选条件', () => {
+  const session = createSession(['q3'], 'weak', bank.id, 1, { maxAccuracy: 85, kind: 'text' })
+  const backup = deserializeBank(serializeBank(bank, { ...study, sessions: [session] }))
+  const saved = backup.records!.sessions[0]
+  assert.equal(saved.mode, 'weak')
+  assert.ok(sameScope(saved, session))
+  assert.ok(!sameScope(saved, { maxAccuracy: 80, kind: 'text' }))
+})
 
 test('所有记录从首次作答到当前，按时间倒序，连续空月合并，单个空月保留', () => {
   const today = new Date(2026, 11, 27, 18)

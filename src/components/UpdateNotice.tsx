@@ -1,11 +1,11 @@
-import { ArrowUpRight, ChartColumn, CircleArrowUp, History, Lightbulb, Megaphone, X } from 'lucide-react'
+import { ArrowUpRight, CircleArrowUp, Dumbbell, History, SlidersHorizontal, Megaphone, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { Release } from '../releases'
 
 const updates = [
-  { icon: ChartColumn, title: '学习统计按题库查看', text: '在「学习统计」和「答题记录」右上角可切换全部题库或单个题库，查看对应的正确率、趋势和作答明细。' },
-  { icon: History, title: '历史记录与作答明细', text: '可按所有、周、月、年查看。所有记录中的连续空月会合并显示。点日期或月份筛选明细，展开可查看自己的答案和当前参考答案。' },
-  { icon: Lightbulb, title: 'AI 解析参考题库答案', text: 'DeepSeek 会收到题干、选项和题库参考答案。提示词要求以题库答案为准，无参考答案时由 DeepSeek 自行作答。' },
+  { icon: Dumbbell, title: '薄弱题练习', text: '在题库中按每道题的历史正确率选题。默认练习正确率不超过 80% 的题，未做过的题不参与筛选。' },
+  { icon: SlidersHorizontal, title: '八档正确率可选', text: '20% 至 95% 各档包含恰好达到所选正确率的题。选 100% 可练习所有曾经答错过的题。' },
+  { icon: History, title: '分档续练', text: '可按章节和题型缩小范围。每个档位单独保存进度，选回原来的范围和档位即可继续。' },
 ]
 
 function ReleaseNotes({ notes }: { notes: string }) {

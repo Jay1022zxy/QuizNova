@@ -109,9 +109,10 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
   })
   const sessions = value.sessions.map((session: unknown) => {
     if (!isRecord(session)) throw new Error(invalid)
-    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, optionOrder, chapter, unansweredOnly, exam, answersHidden, view } = session
-    if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw' && mode !== 'wrong' &&
+    const { id, mode, order, position, draft, finished, updatedAt, retrying, kind, parked, optionOrder, chapter, unansweredOnly, maxAccuracy, exam, answersHidden, view } = session
+    if (typeof id !== 'string' || (mode !== 'ordered' && mode !== 'shuffle' && mode !== 'draw' && mode !== 'weak' && mode !== 'wrong' &&
         mode !== 'favorite' && mode !== 'unsure' && mode !== 'exam' && mode !== 'memorize') ||
+        (mode === 'weak' && (typeof maxAccuracy !== 'number' || maxAccuracy <= 0 || maxAccuracy > 100)) ||
         !strings(order) || new Set(order).size !== order.length || !order.every(id => ids.has(id)) ||
         typeof position !== 'number' || !Number.isInteger(position) || position < 0 || position >= order.length ||
         !strings(draft) || typeof finished !== 'boolean' || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) ||
@@ -148,6 +149,7 @@ function readRecords(value: unknown, questionCount: number): BankRecords {
       timing = { endsAt: exam.endsAt, responses: Object.fromEntries(responses) }
     }
     return { id, mode, order, position, draft, finished, updatedAt, ...(retrying && { retrying }),
+      ...(mode === 'weak' && typeof maxAccuracy === 'number' && { maxAccuracy }),
       ...(kind && { kind }), ...(chapter && { chapter }), ...(unansweredOnly && { unansweredOnly }),
       ...(answersHidden && { answersHidden }), ...(view && { view }),
       ...(savedOptionOrder && { optionOrder: savedOptionOrder }),

@@ -1,10 +1,10 @@
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Download, ListOrdered, PencilLine,
-  History, Pin, Play, Search, Shuffle, Target, Timer, Trash2, Upload,
+  History, Pin, Dumbbell, Play, Search, Shuffle, Target, Timer, Trash2, Upload,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
-  findLast, firstAnswerDate, getWrongIds, homeBankLimit, homeBanks, kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
+  accuracyLimits, findLast, firstAnswerDate, getWeakIds, getWrongIds, homeBankLimit, homeBanks, kinds, modes, objectiveKinds, practiceView, sameScope, selectQuestions, sessionResults, summarize, summarizeApiCosts, type Attempt, type Bank,
   type ExamQuota, type PracticeMode, type PracticeScope,
   type Question, type QuestionKind, type Session, type StudyData,
 } from '../study/model'
@@ -155,6 +155,7 @@ const bankModes = [
   { mode: 'ordered', icon: ListOrdered, detail: '按题库原顺序作答' },
   { mode: 'shuffle', icon: Shuffle, detail: '随机出题，不重复' },
   { mode: 'draw', icon: Target, detail: '自选题数，随机抽取' },
+  { mode: 'weak', icon: Dumbbell, detail: '按历史正确率筛选' },
 ] as const
 
 export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, onRename, onEdit, onStartExam, onOpenSession,
@@ -167,6 +168,7 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
   onBatchDelete: (ids: ReadonlySet<string>) => void
 }) {
   const [practiceSetup, setPracticeSetup] = useState<'draw' | 'shuffle'>()
+  const [maxAccuracy, setMaxAccuracy] = useState<number>()
   const [shuffleOptions, setShuffleOptions] = useState(false)
   const [count, setCount] = useState(Math.min(10, bank.questions.length))
   const drawing = practiceSetup === 'draw'
@@ -188,6 +190,11 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
   const cohort = selectQuestions(bank.questions, { ...scope, unansweredOnly: false }, answered)
   const solvedCount = cohort.filter(question => answered.has(question.id)).length
   const available = scope.unansweredOnly ? cohort.filter(question => !answered.has(question.id)) : cohort
+  const weakIds = useMemo(() => maxAccuracy === undefined ? undefined : getWeakIds(study.attempts, bank.id, maxAccuracy),
+    [study.attempts, bank.id, maxAccuracy])
+  const weakCount = weakIds ? available.filter(question => weakIds.has(question.id)).length : 0
+  const weakSession = maxAccuracy === undefined ? undefined : study.sessions.find(item =>
+    item.bankId === bank.id && item.mode === 'weak' && sameScope(item, { ...scope, maxAccuracy }) && !item.finished)
   const tokens = search.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const rows = available.filter(question => {
     if (!tokens.length) return true
@@ -247,7 +254,12 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
       {!batch && <div className="mode-grid">
         {bankModes.map(({ mode, icon: Icon, detail }) => {
           const session = study.sessions.find(item => item.bankId === bank.id && item.mode === mode && sameScope(item, scope) && !item.finished)
-          return <button className="panel mode-card" key={mode} disabled={!available.length && !session} onClick={() => {
+          const conflict = mode === 'weak' && scope.unansweredOnly
+          return <button className="panel mode-card" key={mode} disabled={conflict || (!available.length && !session)} onClick={() => {
+            if (mode === 'weak') {
+              setMaxAccuracy(80)
+              return
+            }
             if (!session && (mode === 'draw' || mode === 'shuffle')) {
               if (mode === 'draw') setCount(Math.min(10, available.length))
               setShuffleOptions(false)
@@ -256,7 +268,7 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
           }}>
             <span className="icon-tile"><Icon size={23} /></span>
             <strong>{modes[mode]}</strong>
-            <small>{session ? '继续第 ' + (session.position + 1) + ' 题 · 共 ' + session.order.length + ' 题' : detail}</small>
+            <small>{conflict ? '请先取消「只刷未做」' : session ? '继续第 ' + (session.position + 1) + ' 题 · 共 ' + session.order.length + ' 题' : detail}</small>
             <ArrowRight size={18} className="mode-arrow" />
           </button>
         })}
@@ -343,6 +355,26 @@ export function BankScreen({ bank, study, answered, onBack, onStart, onDelete, o
             setSelected(new Set())
             setBatchDialog(undefined)
           }}>确认删除</button></div>
+      </Dialog>}
+      {maxAccuracy !== undefined && <Dialog title={modes.weak} onClose={() => setMaxAccuracy(undefined)}>
+        <div className="practice-setup">
+          <p className="muted">按每道题的历史正确率筛选，仅统计已判分的作答。未做过和始终答对的题不参与练习。</p>
+          <fieldset className="radio-options option-order accuracy-limits">
+            <legend>历史正确率 {maxAccuracy === 100 ? '<' : '≤'} {maxAccuracy}%</legend>
+            {accuracyLimits.map(limit => <label key={limit}>
+              <input type="radio" name="max-accuracy" checked={limit === maxAccuracy} onChange={() => setMaxAccuracy(limit)} />
+              {limit}%
+            </label>)}
+          </fieldset>
+          <p role="status">{weakSession ? '继续第 ' + (weakSession.position + 1) + ' 题 · 共 ' + weakSession.order.length + ' 题'
+            : weakCount ? '共筛选出 ' + weakCount + ' 道题' : '当前范围内没有符合条件的题目。'}</p>
+          <div className="actions">
+            <button className="button primary" disabled={!weakSession && !weakCount} onClick={() => {
+              onStart('weak', undefined, { ...scope, maxAccuracy })
+              setMaxAccuracy(undefined)
+            }}>{weakSession ? '继续练习' : '开始练习'}<ArrowRight size={16} /></button>
+          </div>
+        </div>
       </Dialog>}
       {practiceSetup && <Dialog title={modes[practiceSetup]} onClose={() => setPracticeSetup(undefined)}>
         <form className="practice-setup" onSubmit={event => {

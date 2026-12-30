@@ -10,7 +10,7 @@ import { BankScreen, CollectionScreen, Dashboard, Library, StatsScreen } from '.
 import { Brand, EmptyState, InstallButton } from './components/ui'
 import { explainWithDeepSeek } from './import/deepseek'
 import {
-  createExam, createSession, deleteBankQuestions, editBankQuestion, findLast, finishExam, getWrongIds, grade, makeId, modes, moveSession, practiceView, replaceSession,
+  createExam, createSession, deleteBankQuestions, editBankQuestion, findLast, finishExam, getWeakIds, getWrongIds, grade, makeId, modes, moveSession, practiceView, replaceSession,
   sameScope, saveBankExplanations, selectQuestions, selectStudyBanks, sessionResults, shufflePracticeOptions, type AiExplanation, type ApiUsage, type Bank, type ExamQuota, type PracticeMode,
   type PracticeScope, type Question, type Session, type StudyData,
 } from './study/model'
@@ -111,10 +111,11 @@ function StudyApp({ data, update, saveFailed, retrySave }: {
       go('practice/' + existing.id)
       return
     }
-    const collection = mode === 'wrong' ? wrong : mode === 'unsure' ? new Set(data.unsure) : new Set(data.favorites)
+    const collection = mode === 'weak' && from ? getWeakIds(data.attempts, from.id, scope.maxAccuracy ?? 80)
+      : mode === 'wrong' ? wrong : mode === 'unsure' ? new Set(data.unsure) : mode === 'favorite' ? new Set(data.favorites) : null
     const questions = from && selectQuestions(from.questions, scope, answeredIds)
-      .filter(question => (mode !== 'wrong' && mode !== 'unsure' && mode !== 'favorite') || collection.has(question.id))
-    const ids = questions ? questions.map(question => question.id) : [...collection].filter(questionId => index.has(questionId))
+      .filter(question => !collection || collection.has(question.id))
+    const ids = questions ? questions.map(question => question.id) : [...(collection ?? [])].filter(questionId => index.has(questionId))
     if (!ids.length) return
     const created = createSession(ids, mode, bankId, count, scope)
     if ((mode === 'shuffle' || mode === 'draw') && shuffleOptions && questions) {

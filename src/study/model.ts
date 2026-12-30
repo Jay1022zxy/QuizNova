@@ -1,5 +1,5 @@
 export type QuestionKind = 'single' | 'multiple' | 'boolean' | 'text'
-export type PracticeMode = 'ordered' | 'shuffle' | 'draw' | 'wrong' | 'favorite' | 'unsure' | 'exam' | 'memorize'
+export type PracticeMode = 'ordered' | 'shuffle' | 'draw' | 'weak' | 'wrong' | 'favorite' | 'unsure' | 'exam' | 'memorize'
 export type PracticeView = 'answer' | 'memorize'
 export type Outcome = 'correct' | 'wrong' | 'ungraded'
 
@@ -33,6 +33,7 @@ export interface PracticeScope {
   kind?: QuestionKind
   chapter?: string
   unansweredOnly?: boolean
+  maxAccuracy?: number
 }
 
 export interface Session extends PracticeScope {
@@ -119,7 +120,7 @@ export const kinds: Record<QuestionKind, string> = {
 }
 
 export const modes: Record<PracticeMode, string> = {
-  ordered: '顺序练习', shuffle: '随机练习', draw: '抽题练习', wrong: '错题复习', favorite: '收藏练习',
+  ordered: '顺序练习', shuffle: '随机练习', draw: '抽题练习', weak: '薄弱题练习', wrong: '错题复习', favorite: '收藏练习',
   unsure: '待巩固练习', exam: '模拟考试', memorize: '背题模式',
 }
 
@@ -132,7 +133,7 @@ export function selectQuestions(questions: Question[], scope: PracticeScope, ans
 }
 
 export function sameScope(a: PracticeScope, b: PracticeScope) {
-  return a.kind === b.kind && a.chapter === b.chapter && Boolean(a.unansweredOnly) === Boolean(b.unansweredOnly)
+  return a.maxAccuracy === b.maxAccuracy && a.kind === b.kind && a.chapter === b.chapter && Boolean(a.unansweredOnly) === Boolean(b.unansweredOnly)
 }
 
 export const booleanChoices: Choice[] = [
@@ -352,6 +353,24 @@ function keepQuestionsInBanks(data: StudyData, banks: Bank[]): StudyData {
     favorites: data.favorites.filter(keep), unsure: data.unsure.filter(keep),
     notes: filterRecords(data.notes), aiExplanations: filterRecords(data.aiExplanations),
   }
+}
+
+export const accuracyLimits = [20, 40, 60, 80, 85, 90, 95, 100]
+
+export function getWeakIds(attempts: Attempt[], bankId: string, maxAccuracy: number) {
+  const counts = new Map<string, { correct: number; total: number }>()
+  for (const attempt of attempts) {
+    if (attempt.bankId !== bankId || attempt.outcome === 'ungraded') continue
+    const count = counts.get(attempt.questionId) ?? { correct: 0, total: 0 }
+    count.total++
+    if (attempt.outcome === 'correct') count.correct++
+    counts.set(attempt.questionId, count)
+  }
+  const ids = new Set<string>()
+  for (const [id, { correct, total }] of counts) {
+    if (correct < total && correct * 100 <= maxAccuracy * total) ids.add(id)
+  }
+  return ids
 }
 
 export function getWrongIds(attempts: Attempt[]) {
