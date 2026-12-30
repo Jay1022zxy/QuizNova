@@ -14,20 +14,53 @@
 
 ## 核心功能
 
-| **打乱选项顺序** | **薄弱题练习** | **AI 解析** |
-| :---: | :---: | :---: |
-| 随机练习和抽题练习都能**打乱选项**，避免只记住答案的位置。含「以上都是」等关联选项的题会保留原序。 | 默认重练历史正确率 **≤ 80%** 的题。八档正确率可选，每档独立保存进度。 | 配置 DeepSeek API Key 后，一键生成并保存讲解。自动统计用量，**每题约 0.001 元**，首页可查累计费用。 |
-| <img src="docs/screenshots/shuffle.png" width="300" alt="抽题练习中已选中打乱选项顺序" /> | <img src="docs/screenshots/weak.png" width="300" alt="选中正确率不超过 80%，筛出 4 道题" /> | <img src="docs/screenshots/ai.png" width="300" alt="多选题的 AI 讲解和单题预估费用" /> |
-
-| **本地导入** | **按范围练习** | **模拟考试** |
-| :---: | :---: | :---: |
-| PDF、Word 的答案集中在文末也能识别。保存前可筛出缺答案、内容不全或疑似重复的题。 | 按章节和题型选题，勾选「只刷未做」接着练。时间有限时，可以指定题数随机抽取。 | 自定单选、多选、判断题的数量和考试时长。切换页面后继续计时，交卷或到时后查看成绩和答卷。 |
-| <img src="docs/screenshots/import.png" width="300" alt="Word 样题的本地解析预览和校对筛选" /> | <img src="docs/screenshots/bank.png" width="300" alt="题库详情里的题型筛选、只刷未做和练习模式" /> | <img src="docs/screenshots/exam.png" width="300" alt="设置模拟考试的题型、题量和时长" /> |
-
-| **错题与待巩固** | **答题与背题** | **学习统计** |
-| :---: | :---: | :---: |
-| 错题可以跨题库重练。即使蒙对了，也能点「拿不准」，回到首页的「待巩固」集中复习。 | 切换模式时保留当前题和作答草稿。背题时可以看解析，也能隐藏答案自测，翻阅不计入统计。 | 按题库查看正确率和近七天的练习趋势。点选日期回看当天的作答，逐题对照自己的答案和参考答案。 |
-| <img src="docs/screenshots/answer.png" width="300" alt="标记拿不准后对照错选项、正确答案和解析" /> | <img src="docs/screenshots/memorize.png" width="300" alt="背题模式下查看正确答案和解析，也可隐藏答案" /> | <img src="docs/screenshots/stats.png" width="300" alt="累计作答、待复习错题和近七天练习趋势" /> |
+<table>
+  <tr>
+    <th width="33.33%" align="center"><strong>打乱选项顺序</strong></th>
+    <th width="33.33%" align="center"><strong>薄弱题练习</strong></th>
+    <th width="33.33%" align="center"><strong>AI 解析</strong></th>
+  </tr>
+  <tr>
+    <td align="center">随机练习和抽题练习都能<strong>打乱选项</strong>，避免只记住答案的位置。含「以上都是」等关联选项的题会保留原序。</td>
+    <td align="center">默认重练历史正确率 <strong>≤ 80%</strong> 的题。八档正确率可选，每档独立保存进度。</td>
+    <td align="center">配置 DeepSeek API Key 后，一键生成并保存讲解。自动统计用量，<strong>每题约 0.001 元</strong>，首页可查累计费用。</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/shuffle.png" width="100%" alt="抽题练习中已选中打乱选项顺序" /></td>
+    <td align="center"><img src="docs/screenshots/weak.png" width="100%" alt="选中正确率不超过 80%，筛出 4 道题" /></td>
+    <td align="center"><img src="docs/screenshots/ai.png" width="100%" alt="多选题的 AI 讲解和单题预估费用" /></td>
+  </tr>
+  <tr>
+    <th width="33.33%" align="center"><strong>本地导入</strong></th>
+    <th width="33.33%" align="center"><strong>按范围练习</strong></th>
+    <th width="33.33%" align="center"><strong>模拟考试</strong></th>
+  </tr>
+  <tr>
+    <td align="center">PDF、Word 的答案集中在文末也能识别。保存前可筛出缺答案、内容不全或疑似重复的题。</td>
+    <td align="center">按章节和题型选题，勾选「只刷未做」接着练。时间有限时，可以指定题数随机抽取。</td>
+    <td align="center">自定单选、多选、判断题的数量和考试时长。切换页面后继续计时，交卷或到时后查看成绩和答卷。</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/import.png" width="100%" alt="Word 样题的本地解析预览和校对筛选" /></td>
+    <td align="center"><img src="docs/screenshots/bank.png" width="100%" alt="题库详情里的题型筛选、只刷未做和练习模式" /></td>
+    <td align="center"><img src="docs/screenshots/exam.png" width="100%" alt="设置模拟考试的题型、题量和时长" /></td>
+  </tr>
+  <tr>
+    <th width="33.33%" align="center"><strong>错题与待巩固</strong></th>
+    <th width="33.33%" align="center"><strong>答题与背题</strong></th>
+    <th width="33.33%" align="center"><strong>学习统计</strong></th>
+  </tr>
+  <tr>
+    <td align="center">错题可以跨题库重练。即使蒙对了，也能点「拿不准」，回到首页的「待巩固」集中复习。</td>
+    <td align="center">切换模式时保留当前题和作答草稿。背题时可以看解析，也能隐藏答案自测，翻阅不计入统计。</td>
+    <td align="center">按题库查看正确率和近七天的练习趋势。点选日期回看当天的作答，逐题对照自己的答案和参考答案。</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/answer.png" width="100%" alt="标记拿不准后对照错选项、正确答案和解析" /></td>
+    <td align="center"><img src="docs/screenshots/memorize.png" width="100%" alt="背题模式下查看正确答案和解析，也可隐藏答案" /></td>
+    <td align="center"><img src="docs/screenshots/stats.png" width="100%" alt="累计作答、待复习错题和近七天练习趋势" /></td>
+  </tr>
+</table>
 
 <sub>截图中的作答记录、AI 讲解和费用为示例数据。点击图片可查看大图。</sub>
 
